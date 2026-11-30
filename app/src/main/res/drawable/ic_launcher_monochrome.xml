@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 13+ themed (monochrome) icon silhouette, v1.3.1.
-  Same round heads + small crown ears as ic_launcher_foreground.xml, no face
+  Android 13+ themed (monochrome) icon silhouette, v1.3.1 hand-drawn style.
+  Same wobbly heads + small crown ears as ic_launcher_foreground.xml, no face
   cut-outs so the system tints the whole shape as one glyph.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -9,26 +9,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- XiaoJinMao crown ears -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M28,33 C25,24 29,20 34,22 C38,24 39,30 37,34 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M52,33 C55,24 51,20 46,22 C42,24 41,30 43,34 Z" />
-    <!-- XiaoJinMao head -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M40,28 C52,28 61,38 61,51 C61,64 52,74 40,74 C28,74 19,64 19,51 C19,38 28,28 40,28 Z" />
-    <!-- XiaoBai crown ears -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M66,33 C63,24 67,20 72,22 C76,24 77,30 75,34 Z" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M90,33 C93,24 89,20 84,22 C80,24 79,30 81,34 Z" />
-    <!-- XiaoBai head -->
-    <path
-        android:fillColor="#000000"
-        android:pathData="M78,28 C90,28 99,38 99,51 C99,64 90,74 78,74 C66,74 57,64 57,51 C57,38 66,28 78,28 Z" />
+    <!-- XiaoJinMao -->
+    <path android:fillColor="#000000" android:pathData="M28,27 C26,20 31,17 35,21 L37,28 Z" />
+    <path android:fillColor="#000000" android:pathData="M50,26 C53,19 58,21 56,28 L53,31 Z" />
+    <path android:fillColor="#000000" android:pathData="M40,26 C50,24 58,29 59,39 C60,48 58,60 52,66 C47,71 37,72 31,66 C24,59 22,47 23,39 C24,30 31,27 40,26 Z" />
+    <!-- XiaoBai -->
+    <path android:fillColor="#000000" android:pathData="M66,27 C63,20 68,17 72,21 L74,28 Z" />
+    <path android:fillColor="#000000" android:pathData="M88,26 C91,19 96,21 94,28 L91,31 Z" />
+    <path android:fillColor="#000000" android:pathData="M78,26 C88,24 96,29 97,39 C98,48 96,60 90,66 C85,71 75,72 69,66 C62,59 60,47 61,39 C62,30 69,27 78,26 Z" />
 </vector>

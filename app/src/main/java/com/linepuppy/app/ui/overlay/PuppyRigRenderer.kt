@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import com.linepuppy.app.model.EyeState
-import com.linepuppy.app.model.MouthState
 import com.linepuppy.app.model.PuppyBone
 import com.linepuppy.app.model.PuppyCharacter
 import com.linepuppy.app.model.PuppyPalette
@@ -19,34 +18,34 @@ import kotlin.math.sin
 /**
  * 2D transcription of the v1.3.1 hand-drawn puppy stickers.
  *
- * Style (vs the v1.2 soft-vinyl figure): open/broken ink outline, flat unlit
- * fill, two small round ears on the crown, a wide open smiling mouth with a red
- * tongue, and a short hand-drawn side tail. The DEFAULT pose already holds the
- * signature prop, so props are drawn every frame (not only in SIGNATURE):
- *   - Maltese (XiaoBai): one raised paw holding a yellow five-petal flower
- *   - Retriever (XiaoJinMao): both paws up, one pink heart in each
+ * Geometry is traced faithfully from the two reference images into
+ * assets/svg/puppy_rig.svg (the single source of truth): each breed has its
+ * OWN continuous body silhouette because the two poses differ - Maltese holds
+ * a yellow flower in one raised paw, Retriever holds a pink heart in each.
+ * The small crown ears are part of that silhouette (not separate swinging
+ * paths), matching the reference where ears merge into the head.
  *
- * All static silhouettes are parsed from assets/svg/puppy_rig.svg (the single
- * geometry source of truth) via [SvgPathLoader]. The animation engine in
- * LinePuppyView (tick / transforms / particles) and this class's draw() contract
- * are UNCHANGED: only the visual source was redrawn to match the new stickers.
- * Dynamic FX (eye states, spirals, food bowl) stay procedural.
+ * Style: open/broken-looking chunky ink outline, flat unlit fill, wobbly
+ * asymmetric contour, dot eyes + triangle nose + open mouth with red tongue.
  *
- * Every Paint / RectF is preallocated; draw() allocates nothing.
+ * The animation engine in LinePuppyView (tick / transforms / particles) and
+ * this draw() contract are UNCHANGED; only the visual source was redrawn.
+ * Dynamic FX (eye states, spirals, food bowl) stay procedural. Every Paint /
+ * RectF is preallocated; draw() allocates nothing.
  */
 class PuppyRigRenderer(private val svg: SvgPathLoader) {
 
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.OUTLINE
         style = Paint.Style.STROKE
-        strokeWidth = PuppyProportions.OUTLINE_WIDTH + 1.2f // chunky doodle line
+        strokeWidth = 3.4f                 // chunky hand-drawn line
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
     private val thinInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.OUTLINE
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
+        strokeWidth = 2.6f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
@@ -62,13 +61,13 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
     private val collarBlack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.OUTLINE
         style = Paint.Style.STROKE
-        strokeWidth = 7.6f
+        strokeWidth = 7f
         strokeCap = Paint.Cap.ROUND
     }
     private val collarPink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.COLLAR
         style = Paint.Style.STROKE
-        strokeWidth = 6.0f
+        strokeWidth = 5f
         strokeCap = Paint.Cap.ROUND
     }
     private val heartFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -86,25 +85,12 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
     private val stemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.STEM
         style = Paint.Style.STROKE
-        strokeWidth = 3.4f
+        strokeWidth = 4f
         strokeCap = Paint.Cap.ROUND
     }
     private val leafFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.LEAF
         style = Paint.Style.FILL
-    }
-    private val armInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = PuppyPalette.OUTLINE
-        style = Paint.Style.STROKE
-        strokeWidth = 9.5f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val armFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 6.2f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
     }
     private val bowlFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF3EFE4.toInt()
@@ -115,26 +101,21 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         style = Paint.Style.FILL
     }
 
-    // ---- Geometry: static silhouettes parsed from the SVG source of truth ----
-    private val bodyPath: Path = svg.path("body")
-    private val earLeft: Path = svg.path("ear_left")
-    private val earRight: Path = svg.path("ear_right")
-    private val tailLeft: Path = svg.path("tail_left")
-    private val tailRight: Path = svg.path("tail_right")
+    // ---- Geometry parsed from the SVG source of truth ----
+    private val bodyMaltese: Path = svg.path("body_maltese")
+    private val bodyRetriever: Path = svg.path("body_retriever")
     private val nosePath: Path = svg.path("nose")
     private val mouthPath: Path = svg.path("mouth")
     private val tonguePath: Path = svg.path("tongue")
     private val collarPath: Path = svg.path("collar")
-    private val armFlower: Path = svg.path("arm_flower")
-    private val flowerStem: Path = svg.path("flower_stem")
-    private val flowerLeafLeft: Path = svg.path("flower_leaf_left")
-    private val flowerLeafRight: Path = svg.path("flower_leaf_right")
-    private val flowerBloom: Path = svg.path("flower_bloom")
+    private val flower: Path = svg.path("flower")
     private val flowerCenter: Path = svg.path("flower_center")
-    private val armHeartLeft: Path = svg.path("arm_heart_left")
-    private val armHeartRight: Path = svg.path("arm_heart_right")
+    private val flowerStem: Path = svg.path("flower_stem")
+    private val leafLeft: Path = svg.path("leaf_left")
+    private val leafRight: Path = svg.path("leaf_right")
     private val heartLeft: Path = svg.path("heart_left")
     private val heartRight: Path = svg.path("heart_right")
+    private val tail: Path = svg.path("tail")
     private val spiral = Path()
 
     private val eyeOval = RectF()
@@ -143,8 +124,7 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
     private val foodOval = RectF()
 
     init {
-        // Only animation-driven FX spirals remain procedural (their centres
-        // move with state). All static silhouettes come from the SVG file.
+        // Only animation-driven FX spirals remain procedural.
         buildSpiralPath(spiral)
     }
 
@@ -159,60 +139,37 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
     ) {
         val isMaltese = character == PuppyCharacter.MALTESE
         val bodyColor = if (isMaltese) PuppyPalette.MALTESE else PuppyPalette.RETRIEVER
+        val body = if (isMaltese) bodyMaltese else bodyRetriever
 
-        // Back layer: hand-drawn side tail + both crown ears sit behind the body.
-        drawTail(canvas, isMaltese, tailAngle)
-        drawEars(canvas, earSpring, bodyColor)
+        // Side tail behind the body (Retriever only in the reference).
+        if (!isMaltese) drawTail(canvas, tailAngle)
 
-        // Main flat body: one open path, filled (auto-closed) then stroked so
-        // the crown gap shows as a hand-drawn broken line.
+        // One continuous silhouette: flat fill + chunky outline. Ears are part
+        // of this path; their sway is expressed by the whole-body transform in
+        // LinePuppyView (earSpring still drives that transform, unchanged).
         fill.color = bodyColor
-        canvas.drawPath(bodyPath, fill)
-        canvas.drawPath(bodyPath, ink)
+        canvas.drawPath(body, fill)
+        canvas.drawPath(body, ink)
 
         if (!isMaltese) drawCollar(canvas)
 
-        // Signature props are part of the pose: drawn every frame. SIGNATURE
-        // state adds a gentle pulse so the 9-state animation still reads.
-        val pulse = if (state == PuppyState.SIGNATURE) {
-            1f + 0.06f * sin(timeSec * 6f)
-        } else 1f
-        if (isMaltese) drawFlower(canvas, bodyColor, pulse)
-        else drawHearts(canvas, bodyColor, pulse)
+        // Signature props are part of the reference pose: drawn every frame.
+        if (isMaltese) drawFlower(canvas) else drawHearts(canvas, bodyColor)
 
         if (state == PuppyState.EAT) drawBowl(canvas)
 
-        drawFace(canvas, state, timeSec, blink)
+        drawFace(canvas, state, timeSec, blink, isMaltese)
     }
 
     // ---------------------------------------------------------------
     // Parts
     // ---------------------------------------------------------------
 
-    /** Short hand-drawn side hook, swaying with the tail bone angle. */
-    private fun drawTail(canvas: Canvas, isMaltese: Boolean, tailAngle: Float) {
-        val path = if (isMaltese) tailLeft else tailRight
+    private fun drawTail(canvas: Canvas, tailAngle: Float) {
         val root = PuppyRig.pivot(PuppyBone.C_Tail_01)
         canvas.save()
         canvas.rotate(tailAngle * 0.3f, root.x, root.y)
-        canvas.drawPath(path, ink)
-        canvas.restore()
-    }
-
-    /** Two small round ears on the crown, both swing with earSpring. */
-    private fun drawEars(canvas: Canvas, earSpring: Float, bodyColor: Int) {
-        val pivotL = PuppyRig.pivot(PuppyBone.L_Ear_01)
-        val pivotR = PuppyRig.pivot(PuppyBone.R_Ear_01)
-        fill.color = bodyColor
-        canvas.save()
-        canvas.rotate(earSpring * 0.4f, pivotL.x, pivotL.y)
-        canvas.drawPath(earLeft, fill)
-        canvas.drawPath(earLeft, ink)
-        canvas.restore()
-        canvas.save()
-        canvas.rotate(-earSpring * 0.4f, pivotR.x, pivotR.y)
-        canvas.drawPath(earRight, fill)
-        canvas.drawPath(earRight, ink)
+        canvas.drawPath(tail, ink)
         canvas.restore()
     }
 
@@ -221,47 +178,22 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         canvas.drawPath(collarPath, collarPink)
     }
 
-    /** Maltese: one raised paw holds a yellow five-petal flower. */
-    private fun drawFlower(canvas: Canvas, bodyColor: Int, pulse: Float) {
-        armFill.color = bodyColor
-        canvas.drawPath(armFlower, armInk)
-        canvas.drawPath(armFlower, armFill)
-
+    /** Maltese: yellow five-petal flower held in the raised right paw. */
+    private fun drawFlower(canvas: Canvas) {
         canvas.drawPath(flowerStem, stemPaint)
-        canvas.drawPath(flowerLeafLeft, leafFill)
-        canvas.drawPath(flowerLeafRight, leafFill)
-
-        canvas.save()
-        // Pulse around the bloom centre (106, 27).
-        canvas.translate(106f, 27f)
-        canvas.scale(pulse, pulse)
-        canvas.translate(-106f, -27f)
-        canvas.drawPath(flowerBloom, flowerFill)
-        canvas.drawPath(flowerBloom, thinInk)
+        canvas.drawPath(leafLeft, leafFill)
+        canvas.drawPath(leafRight, leafFill)
+        canvas.drawPath(flower, flowerFill)
+        canvas.drawPath(flower, thinInk)
         canvas.drawPath(flowerCenter, flowerCenterFill)
-        canvas.restore()
     }
 
-    /** Retriever: both paws up, one pink heart in each. */
-    private fun drawHearts(canvas: Canvas, bodyColor: Int, pulse: Float) {
-        armFill.color = bodyColor
-        canvas.drawPath(armHeartLeft, armInk)
-        canvas.drawPath(armHeartRight, armInk)
-        canvas.drawPath(armHeartLeft, armFill)
-        canvas.drawPath(armHeartRight, armFill)
-
-        drawOneHeart(canvas, heartLeft, pulse, 28f, 49f)
-        drawOneHeart(canvas, heartRight, pulse, 112f, 49f)
-    }
-
-    private fun drawOneHeart(canvas: Canvas, path: Path, pulse: Float, cx: Float, cy: Float) {
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.scale(pulse, pulse)
-        canvas.translate(-cx, -cy)
-        canvas.drawPath(path, heartFill)
-        canvas.drawPath(path, thinInk)
-        canvas.restore()
+    /** Retriever: one pink heart in each raised paw. */
+    private fun drawHearts(canvas: Canvas, bodyColor: Int) {
+        canvas.drawPath(heartLeft, heartFill)
+        canvas.drawPath(heartLeft, thinInk)
+        canvas.drawPath(heartRight, heartFill)
+        canvas.drawPath(heartRight, thinInk)
     }
 
     private fun drawFace(
@@ -269,9 +201,11 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         state: PuppyState,
         timeSec: Float,
         blink: Boolean,
+        isMaltese: Boolean,
     ) {
-        val leftEye = PuppyProportions.HEAD_CENTER_X - PuppyProportions.EYE_OFFSET
-        val rightEye = PuppyProportions.HEAD_CENTER_X + PuppyProportions.EYE_OFFSET
+        // Eye centres read from the traced reference (design space).
+        val eyes = if (isMaltese) floatArrayOf(49f, 67f) else floatArrayOf(53.5f, 75.5f)
+        val eyeY = if (isMaltese) 39f else 43f
         val eyeState = when {
             state == PuppyState.DIZZY -> EyeState.DIZZY
             state == PuppyState.SLEEP -> EyeState.SLEEP
@@ -280,11 +214,11 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
             blink -> EyeState.SLEEP
             else -> EyeState.DOT
         }
-        drawEye(canvas, leftEye, PuppyProportions.EYE_Y, eyeState, timeSec)
-        drawEye(canvas, rightEye, PuppyProportions.EYE_Y, eyeState, timeSec)
+        drawEye(canvas, eyes[0], eyeY, eyeState, timeSec)
+        drawEye(canvas, eyes[1], eyeY, eyeState, timeSec)
 
         canvas.drawPath(nosePath, eyeFill)
-        drawMouth(canvas, state, timeSec)
+        drawMouth(canvas, state)
     }
 
     private fun drawEye(canvas: Canvas, cx: Float, cy: Float, state: EyeState, timeSec: Float) {
@@ -309,20 +243,16 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         }
     }
 
-    private fun drawMouth(canvas: Canvas, state: PuppyState, timeSec: Float) {
-        // Default sticker pose: wide open smiling mouth with a red tongue.
+    private fun drawMouth(canvas: Canvas, state: PuppyState) {
         when (state) {
             PuppyState.TALK -> {
                 val open = 1.2f + 3.0f * ((sin(timeSec * 12f) + 1f) * .5f)
-                mouthOval.set(66.5f, 64f, 73.5f, 64f + open)
+                mouthOval.set(60f, 50f, 67f, 50f + open)
                 canvas.drawOval(mouthOval, eyeFill)
-                mouthOval.set(68f, 64f + open * .42f, 72f, 64f + open)
+                mouthOval.set(61.5f, 50f + open * .42f, 65.5f, 50f + open)
                 canvas.drawOval(mouthOval, tongueFill)
             }
-            PuppyState.SLEEP -> {
-                // closed content mouth
-                canvas.drawPath(mouthPath, thinInk)
-            }
+            PuppyState.SLEEP -> canvas.drawPath(mouthPath, thinInk)
             else -> {
                 canvas.drawPath(mouthPath, eyeFill)
                 canvas.drawPath(tonguePath, tongueFill)
@@ -337,10 +267,6 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         foodOval.set(59f, 111f, 81f, 117f)
         canvas.drawOval(foodOval, foodFill)
     }
-
-    // ---------------------------------------------------------------
-    // Precomputed geometry helpers
-    // ---------------------------------------------------------------
 
     private fun buildSpiralPath(path: Path) {
         path.reset()

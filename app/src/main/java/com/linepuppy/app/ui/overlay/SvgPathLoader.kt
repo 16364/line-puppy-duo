@@ -38,15 +38,12 @@ class SvgPathLoader(context: Context) {
     companion object {
         const val ASSET_PATH = "svg/puppy_rig.svg"
 
-        /** 形象轮廓 id（v1.3.1 手绘贴纸；FX 螺旋与动态圆/椭圆仍由代码绘制）。 */
+        /** 形象轮廓 id（v1.3.1 手绘贴纸真实描点；FX 螺旋等仍由代码绘制）。 */
         val REQUIRED_IDS = listOf(
-            "body",
-            "ear_left", "ear_right",
-            "tail_left", "tail_right",
+            "body_maltese", "body_retriever",
             "nose", "mouth", "tongue", "collar",
-            "arm_flower", "flower_stem", "flower_leaf_left", "flower_leaf_right",
-            "flower_bloom", "flower_center",
-            "arm_heart_left", "arm_heart_right", "heart_left", "heart_right",
+            "flower", "flower_center", "flower_stem", "leaf_left", "leaf_right",
+            "heart_left", "heart_right", "tail",
         )
 
         /** 抓取 <path id="..." d="...">；属性顺序固定，由 tools 生成。 */

@@ -42,21 +42,24 @@
 一部分**，每帧都绘制（不再只在 `SIGNATURE` 态出现）；`SIGNATURE` 态额外给
 道具一个轻微脉冲缩放，让 9 态动画仍有区分。
 
-### 2.1 SVG 几何真源（v1.3.1，共 19 条 path）
+### 2.1 SVG 几何真源（v1.3.1，共 14 条 path）
 
-静态轮廓的唯一来源是 `app/src/main/assets/svg/puppy_rig.svg`，坐标即上文
-140×140 设计空间：
+静态轮廓的唯一来源是 `app/src/main/assets/svg/puppy_rig.svg`，由两张参考图
+（282×282）**逐点描摹**到 140×140 设计空间，保留歪扭不对称的手绘轮廓。
+两只姿势不同，因此各有独立身体：
 
 | id | 含义 |
 | --- | --- |
-| `body` | 头 + 身 + 两脚 + U 缺口的单一开放壳体（头顶留缺口） |
-| `ear_left` / `ear_right` | 头顶两只小圆耳（共用） |
-| `tail_left` / `tail_right` | 侧面短弯钩尾（小白左 / 小金毛右） |
-| `nose` / `mouth` / `tongue` | 黑鼻、张开嘴、红舌 |
+| `body_maltese` | 小白完整身体：歪扭头身 + 举花前臂连体 + 底部波浪 + 左前爪凹口 + 左小揪耳 |
+| `body_retriever` | 小金毛完整身体：宽胖头身 + 双举臂 + 腰凹 + 底部大圆脚 + 头顶双揪耳 |
+| `nose` / `mouth` / `tongue` | 倒三角黑鼻、张开嘴、红舌 |
 | `collar` | 珊瑚粉项圈带（仅小金毛绘制） |
-| `arm_flower` / `flower_stem` / `flower_leaf_left` / `flower_leaf_right` / `flower_bloom` / `flower_center` | 小白举花：举臂、茎、双叶、五瓣花、花心 |
-| `arm_heart_left` / `arm_heart_right` / `heart_left` / `heart_right` | 小金毛举双心：双臂与两颗爱心 |
+| `flower` / `flower_stem` / `leaf_left` / `leaf_right` / `flower_center` | 小白举花：五瓣花、茎、双叶、花心（举臂已并入身体轮廓） |
+| `heart_left` / `heart_right` | 小金毛双粉心（双臂已并入身体轮廓） |
+| `tail` | 小金毛侧面短弯钩尾 |
 
+- 头顶小圆耳**并入身体轮廓**（不是独立摆动 path），与参考图一致；整体摇曳
+  由 `LinePuppyView` 的现有整体变换表达，`earSpring` 语义不变。
 - 运行时：`SvgPathParser` 把 `d` 解析成 `Path`，`SvgPathLoader` 按 id 供给
   `PuppyRigRenderer`；解析支持 M/L/H/V/C/S/Q/T/Z 命令。
 - 不在 SVG 内的图元：眼睛（随状态变形）、食盆、眩晕螺旋——随动画状态变化，
@@ -103,13 +106,12 @@ C_Root
 
 ## 5. 绘制顺序（决定层次）
 
-1. 侧面手绘尾（下层，随尾骨摆动）
-2. 两只头顶圆耳（下层，随 `earSpring` 摆动）
-3. 单一壳体：填充 → 描边（头顶留断线缺口）
-4. 项圈（仅小金毛，深色边 + 粉色两层）
-5. 招牌道具（默认每帧绘制）：小白举黄花 / 小金毛举双粉心
-6. 五官（豆豆眼、黑鼻、张嘴吐红舌；无腮红）
-7. 进食碗（`EAT` 态）
+1. 侧面手绘尾（仅小金毛，下层，随尾骨摆动）
+2. 完整身体壳体：填充 → 粗描边（头顶小揪耳已并入此轮廓）
+3. 项圈（仅小金毛，深色边 + 粉色两层）
+4. 招牌道具（默认每帧绘制）：小白举黄花 / 小金毛举双粉心
+5. 五官（豆豆眼、倒三角鼻、张嘴吐红舌；无腮红）
+6. 进食碗（`EAT` 态）
 
 ## 6. 9 态动作适配
 
