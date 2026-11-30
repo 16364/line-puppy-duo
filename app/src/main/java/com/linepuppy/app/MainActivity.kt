@@ -980,7 +980,7 @@ private fun characterTagline(character: PuppyCharacter): String =
 
 private val LinePuppyColors = lightColorScheme(
     primary = Color(0xFF6750A4),
-    secondary = Color(0xFFE57373),
+    secondary = Color(0xFFE85D5D),
     background = Color(0xFFFFFBF5),
     surface = Color(0xFFFFFBF5),
     primaryContainer = Color(0xFFEDE7F6),

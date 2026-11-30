@@ -1,19 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 13+ themed (monochrome) icon silhouette, v1.2.
+  Same smooth heads + hanging ears as ic_launcher_foreground.xml, no face
+  cut-outs so the system tints the whole shape as one glyph.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- XiaoJinMao ears -->
     <path
         android:fillColor="#000000"
-        android:pathData="M31,44 C24,48 19,62 19,72 C19,79 22,84 27,84 C32,84 34,78 34,72 C34,63 34,52 31,44 Z" />
+        android:pathData="M24,32 C15,30 10,42 10,56 C10,66 14,72 20,72 C25,72 27,64 27,54 C27,44 26,36 24,32 Z" />
+    <!-- XiaoJinMao head -->
     <path
         android:fillColor="#000000"
-        android:pathData="M53,44 C60,48 65,62 65,72 C65,79 62,84 57,84 C52,84 50,78 50,72 C50,63 50,52 53,44 Z" />
+        android:pathData="M40,29 C52,29 61,39 61,52 C61,65 52,75 40,75 C28,75 19,65 19,52 C19,39 28,29 40,29 Z" />
+    <!-- XiaoBai outer ear only -->
     <path
         android:fillColor="#000000"
-        android:pathData="M42,35 a22,23 0 1,0 0,46 a22,23 0 1,0 0,-46 Z" />
+        android:pathData="M90,32 C98,29 103,39 103,51 C103,59 99,64 93,64 C88,64 86,58 86,50 C86,42 87,36 90,32 Z" />
+    <!-- XiaoBai head -->
     <path
         android:fillColor="#000000"
-        android:pathData="M74,30 C70,26 65,27 65,32 C60,33 58,38 60,42 C56,44 55,50 59,54 C55,57 56,64 61,67 C62,72 68,77 74,77 C80,77 86,72 87,67 C92,64 93,57 89,54 C93,50 92,44 88,42 C90,38 88,33 83,32 C83,27 78,26 74,30 Z" />
+        android:pathData="M76,30 C87,30 95,39 95,52 C95,65 87,74 76,74 C65,74 57,65 57,52 C57,39 65,30 76,30 Z" />
 </vector>

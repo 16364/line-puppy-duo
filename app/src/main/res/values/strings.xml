@@ -8,9 +8,9 @@
     <string name="overlay_notification_text">轻触返回控制面板</string>
     <string name="stop_pet">收起桌宠</string>
     <string name="character_maltese">马尔济斯</string>
-    <string name="character_maltese_tagline">云朵白 · 傲娇小可爱</string>
+    <string name="character_maltese_tagline">纯白 · 傲娇小可爱</string>
     <string name="character_golden_retriever">小金毛</string>
-    <string name="character_golden_retriever_tagline">暖金 · 温柔大暖男</string>
+    <string name="character_golden_retriever_tagline">奶油金 · 温柔大暖男</string>
     <string name="current_character">当前出战</string>
     <string name="character_switch_hint">切换后桌面上的小狗会立即同步</string>
 </resources>

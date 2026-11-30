@@ -4,6 +4,10 @@ package com.linepuppy.app.model
  * Shared bone hierarchy for both breeds. The 2D Canvas renderer uses the same
  * pivot map and part names, so one animation library drives both characters.
  * Prefixes: C_ = centre, L_ = character left, R_ = character right.
+ *
+ * v1.2: pivots follow the "3D character concept / three-view" sheet. Ear roots
+ * moved to the temples (9/3 o'clock) and legs reduced to two short stubs so
+ * the 2D pose reads as the same soft-vinyl figure from every angle.
  */
 enum class PuppyBone(val parent: PuppyBone?) {
     C_Root(null),
@@ -38,23 +42,26 @@ object PuppyRig {
         PuppyBone.C_Pelvis to Pivot(70f, 101f),
         PuppyBone.C_Spine to Pivot(70f, 86f),
         PuppyBone.C_Head to Pivot(70f, 55f),
-        PuppyBone.L_Ear_01 to Pivot(48f, 40f),
-        PuppyBone.L_Ear_02 to Pivot(47f, 19f),
-        PuppyBone.R_Ear_01 to Pivot(92f, 40f),
-        PuppyBone.R_Ear_02 to Pivot(93f, 19f),
+        // Ears now hang from the temples, not the crown.
+        PuppyBone.L_Ear_01 to Pivot(46f, 40f),
+        PuppyBone.L_Ear_02 to Pivot(30f, 60f),
+        PuppyBone.R_Ear_01 to Pivot(94f, 40f),
+        PuppyBone.R_Ear_02 to Pivot(110f, 60f),
         PuppyBone.C_Face_Ctrl to Pivot(70f, 60f),
         PuppyBone.C_FX_HeadSocket to Pivot(70f, 22f),
-        PuppyBone.C_Collar to Pivot(70f, 81f),
-        PuppyBone.C_Tail_01 to Pivot(94f, 101f),
-        PuppyBone.C_Tail_02 to Pivot(103f, 96f),
-        PuppyBone.L_Arm_01 to Pivot(54f, 82f),
-        PuppyBone.L_Arm_02 to Pivot(62f, 62f),
-        PuppyBone.R_Arm_01 to Pivot(86f, 82f),
-        PuppyBone.R_Arm_02 to Pivot(78f, 62f),
-        PuppyBone.L_Leg_01 to Pivot(58f, 99f),
-        PuppyBone.L_Leg_02 to Pivot(58f, 126f),
-        PuppyBone.R_Leg_01 to Pivot(82f, 99f),
-        PuppyBone.R_Leg_02 to Pivot(82f, 126f),
+        PuppyBone.C_Collar to Pivot(70f, 79f),
+        // Round ball tail sits low on the rump, visible as a small bump.
+        PuppyBone.C_Tail_01 to Pivot(94f, 104f),
+        PuppyBone.C_Tail_02 to Pivot(101f, 104f),
+        PuppyBone.L_Arm_01 to Pivot(48f, 86f),
+        PuppyBone.L_Arm_02 to Pivot(40f, 102f),
+        PuppyBone.R_Arm_01 to Pivot(92f, 86f),
+        PuppyBone.R_Arm_02 to Pivot(100f, 102f),
+        // Two short legs only (front view shows a U-shaped gap between them).
+        PuppyBone.L_Leg_01 to Pivot(60f, 108f),
+        PuppyBone.L_Leg_02 to Pivot(60f, 126f),
+        PuppyBone.R_Leg_01 to Pivot(80f, 108f),
+        PuppyBone.R_Leg_02 to Pivot(80f, 126f),
     )
 
     fun pivot(bone: PuppyBone): Pivot = pivots.getValue(bone)
@@ -63,36 +70,55 @@ object PuppyRig {
         PuppyBone.entries.map { it to it.parent }
 }
 
-/** Proportions from the asset spec; total height H = 100 design units. */
+/**
+ * Proportions transcribed from the three-view sheet.
+ * Total height H = 100 design units, head width 56, body width 50.
+ * Keep these in sync with tools/preview_rig.py (visual QA mirror).
+ */
 object PuppyProportions {
     const val HEIGHT = 100f
     const val GROUND_Y = 126f
     const val TOP_Y = 26f
     const val HEAD_WIDTH = 56f
     const val HEAD_CENTER_X = 70f
-    const val SHOULDER_WIDTH = 58.8f
-    const val EYE_Y = 58f
-    const val EYE_DIAMETER = 5.8f
+    const val SHOULDER_WIDTH = 50f
+    const val BODY_WIDTH = 50f
+    const val EYE_Y = 55f
+    const val EYE_DIAMETER = 4.8f
     const val EYE_SPACING = 12.7f
     const val EYE_OFFSET = EYE_SPACING / 2f
     const val NOSE_Y = 61f
-    const val MOUTH_Y = 66f
-    const val LEG_LENGTH = 25f
-    const val TAIL_ROOT_Y = 101f
+    const val MOUTH_Y = 65.5f
+    const val LEG_LENGTH = 18f
+    const val LEG_WIDTH = 16f
+    const val LEG_GAP = 6f
+    const val TAIL_ROOT_Y = 104f
+    const val TAIL_RADIUS = 6f
+    const val COLLAR_Y = 79f
     const val OUTLINE_WIDTH = HEAD_WIDTH * 0.03f
 }
 
-/** Exact palette from the asset spec. */
+/**
+ * Palette from the concept sheet: pure white Maltese, cream-gold Retriever,
+ * coral collar, coral-red heart, dusty-pink rose. Unlit soft-vinyl shading:
+ * a darker inner band plus a soft toe highlight, no specular or metal.
+ */
 object PuppyPalette {
     val OUTLINE = 0xFF1E1E1E.toInt()
     val MALTESE = 0xFFFFFFFF.toInt()
-    val MALTESE_SHADE = 0xFFF0F2F5.toInt()
-    val RETRIEVER = 0xFFDEB682.toInt()
-    val RETRIEVER_SHADE = 0xFFC99E67.toInt()
-    val COLLAR = 0xFFE57373.toInt()
-    val BLUSH = 0x99FFB6C1.toInt()
-    val TONGUE = 0xFFFFB6C1.toInt()
-    val HEART = 0xFFFF8FAB.toInt()
+    val MALTESE_SHADE = 0xFFE7EAF0.toInt()
+    val MALTESE_LIGHT = 0xFFFFFFFF.toInt()
+    val RETRIEVER = 0xFFE5C298.toInt()
+    val RETRIEVER_SHADE = 0xFFC9A779.toInt()
+    val RETRIEVER_LIGHT = 0xFFF5DFC3.toInt()
+    val COLLAR = 0xFFE85D5D.toInt()
+    val HEART = 0xFFE8563F.toInt()
+    val HEART_SHADE = 0xFFC9402C.toInt()
+    val ROSE = 0xFFF2A6A6.toInt()
+    val ROSE_SHADE = 0xFFD98181.toInt()
+    val STEM = 0xFF6E9E5E.toInt()
+    val LEAF = 0xFF7CB36A.toInt()
+    val TONGUE = 0xFFF2A6A6.toInt()
 }
 
 enum class EyeState { DOT, HAPPY, SURPRISED, SLEEP, DIZZY }

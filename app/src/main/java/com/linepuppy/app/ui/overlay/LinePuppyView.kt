@@ -14,6 +14,7 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import com.linepuppy.app.model.PuppyCharacter
+import com.linepuppy.app.model.PuppyPalette
 import com.linepuppy.app.model.PuppyState
 import com.linepuppy.app.overlay.PetVisualState
 import com.linepuppy.app.overlay.PetVisualSurface
@@ -25,15 +26,17 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * The complete two-breed Canvas pet.
+ * The animation driver for the two-breed Canvas pet.
  *
- * Layout contract: the View is 140dp square, but the dog is drawn inside a
- * 140-unit design space whose ground line is at y=126. The top ~34 units are
- * reserved for raised arms, hearts, Zzz, notes and stars, so WindowManager
- * never clips the effects.
+ * v1.2: all character geometry was moved into [PuppyRigRenderer] so the
+ * three-view redesign has exactly one source of truth (model/PuppyRig.kt).
+ * This class now owns only the 9-state animation ticker, whole-body
+ * transforms, the particle pool and the frame loop. onDraw stays
+ * allocation-free: every Paint / Path / RectF and array is preallocated.
  *
- * The animation loop is one infinite ValueAnimator; onDraw is allocation-free
- * because every Paint/Path/RectF and particle array is preallocated.
+ * The View is 140dp square; the dog is drawn in a 140-unit design space with
+ * its ground line at y=126. The top ~34 units are reserved for raised props,
+ * Zzz, notes and hearts so WindowManager never clips them.
  */
 @SuppressLint("ViewConstructor")
 class LinePuppyView(
@@ -81,86 +84,7 @@ class LinePuppyView(
     private val overshoot = OvershootInterpolator()
 
     // ---- Paints (all reused; no allocations in onDraw) ----
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val eyeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = 2.6f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val thinInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = 1.8f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val whiteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = MALTESE_BODY
-        style = Paint.Style.FILL
-    }
-    private val goldenFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GOLDEN_BODY
-        style = Paint.Style.FILL
-    }
-    private val whiteStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = 2.4f
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val armOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = 5.4f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val eyeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.FILL
-    }
-    private val blushFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = BLUSH
-        style = Paint.Style.FILL
-    }
-    private val heartFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFF8FAB.toInt()
-        style = Paint.Style.FILL
-    }
-    private val starFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFD166.toInt()
-        style = Paint.Style.FILL
-    }
-    private val tongueFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFF48FB1.toInt()
-        style = Paint.Style.FILL
-    }
-    private val collarFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE57373.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 4.2f
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val tagFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFD166.toInt()
-        style = Paint.Style.FILL
-    }
-    private val bowlFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFF3EFE4.toInt()
-        style = Paint.Style.FILL
-    }
-    private val foodFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFD9A441.toInt()
-        style = Paint.Style.FILL
-    }
+    private val heartFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val smokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.FILL
@@ -170,40 +94,13 @@ class LinePuppyView(
         style = Paint.Style.FILL
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE58FA2.toInt()
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
 
     // ---- Reused geometry ----
-    private val malteseSilhouettePath = Path()
-    private val malteseTailPath = Path()
-    private val goldenHeadPath = Path()
-    private val goldenBodyPath = Path()
-    private val goldenSilhouettePath = Path()
     private val heartPath = Path()
-    private val starPath = Path()
-    private val spiralPath = Path()
-    private val armLeftPath = Path()
-    private val armRightPath = Path()
-
-    private val cloudXs = FloatArray(CLOUD_STEPS)
-    private val cloudYs = FloatArray(CLOUD_STEPS)
-
-    private val goldenHeadRect = RectF()
-    private val goldenBodyRect = RectF()
-    private val earRect = RectF()
-    private val eyeRect = RectF()
-    private val noseRect = RectF()
-    private val mouthRect = RectF()
-    private val blushRect = RectF()
-    private val collarRect = RectF()
-    private val tagRect = RectF()
-    private val bowlRect = RectF()
-    private val foodRect = RectF()
-    private val boneRect = RectF()
     private val shadowRect = RectF()
-    private val tempRect = RectF()
 
     // ---- Particle pool ----
     private val px = FloatArray(MAX_PARTICLES)
@@ -234,38 +131,7 @@ class LinePuppyView(
 
     init {
         contentDescription = "线条小狗；拖动可移动"
-        // One continuous head+body silhouette, like the sticker reference.
-        // Head and body are unioned before outlining so there is no neck seam.
-        // One tall cloud blob: head and body are the same silhouette, which
-        // matches the reference stickers much better than two joined lobes.
-        buildCloud(malteseSilhouettePath, 70f, 80f, 32f, 43f, bumps = 9, amplitude = .030f)
-        // Two small oval ear bumps are unioned into the cloud silhouette, so
-        // they read as fluffy ears instead of separate outline "handles".
-        val leftEar = Path().apply { addOval(38f, 45f, 50f, 67f, Path.Direction.CW) }
-        val rightEar = Path().apply { addOval(90f, 45f, 102f, 67f, Path.Direction.CW) }
-        malteseSilhouettePath.op(leftEar, Path.Op.UNION)
-        malteseSilhouettePath.op(rightEar, Path.Op.UNION)
-        buildCloud(malteseTailPath, 98f, 101f, 8f, 7f, bumps = 6, amplitude = .08f)
-
-        goldenHeadRect.set(39f, 35f, 101f, 89f)
-        goldenBodyRect.set(39f, 65f, 101f, 123f)
-        goldenHeadPath.reset()
-        goldenHeadPath.addOval(goldenHeadRect, Path.Direction.CW)
-        goldenBodyPath.reset()
-        goldenBodyPath.addOval(goldenBodyRect, Path.Direction.CW)
-        goldenSilhouettePath.op(goldenHeadPath, goldenBodyPath, Path.Op.UNION)
-
         buildHeartPath(heartPath)
-        buildStarPath(starPath)
-        buildSpiralPath(spiralPath)
-
-        // Short arms rise behind the head; only the segment above the head is
-        // visible, so the heart pose never crosses the eyes.
-        armLeftPath.moveTo(52f, 90f)
-        armLeftPath.cubicTo(50f, 62f, 54f, 40f, 64f, 28f)
-        armRightPath.moveTo(88f, 90f)
-        armRightPath.cubicTo(90f, 62f, 86f, 40f, 76f, 28f)
-
         blinkNextMs = SystemClock.uptimeMillis() + 3000L
     }
 
@@ -425,13 +291,14 @@ class LinePuppyView(
         updateParticles(dtMs)
         spawnParticlesIfNeeded(now)
 
+        // Both breeds now have independent hanging ears, so both swing.
         val earTarget = when (state) {
             PuppyState.WALK -> sin(timeSec * 8f) * 8f
             PuppyState.HAPPY -> sin(timeSec * 14f) * 14f
             PuppyState.SIGNATURE -> if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
                 sin(timeSec * 12f) * 16f
             } else {
-                sin(timeSec * 10f) * 4f
+                sin(timeSec * 10f) * 8f
             }
             PuppyState.DRAGGED -> (-dragVX * .8f).coerceIn(-16f, 16f)
             PuppyState.TALKING -> sin(timeSec * 20f) * 4f
@@ -440,10 +307,11 @@ class LinePuppyView(
         }
         earSpring += (earTarget - earSpring) * (dtSec * 10f).coerceIn(0f, 1f)
 
+        // A small ball tail swings less than the old long tails did.
         tailAngle = when (state) {
-            PuppyState.HAPPY -> sin(timeSec * 16f) * 35f
-            PuppyState.SIGNATURE -> sin(timeSec * 12f) * 30f
-            PuppyState.WALK -> sin(timeSec * 8f) * 10f
+            PuppyState.HAPPY -> sin(timeSec * 16f) * 18f
+            PuppyState.SIGNATURE -> sin(timeSec * 12f) * 15f
+            PuppyState.WALK -> sin(timeSec * 8f) * 8f
             PuppyState.DRAGGED -> sin(timeSec * 6f) * 6f
             else -> sin(timeSec * 2.2f) * 4f
         }
@@ -472,7 +340,9 @@ class LinePuppyView(
         if (poofActive) return
         val interval = when (state) {
             PuppyState.HAPPY -> 140L
-            PuppyState.SIGNATURE -> if (currentCharacter == PuppyCharacter.MALTESE) 120L else 110L
+            // Both signatures now emit floating petals/hearts tinted to the
+            // character's prop colour instead of the old generic star.
+            PuppyState.SIGNATURE -> 120L
             PuppyState.EAT -> 420L
             PuppyState.SLEEP -> 520L
             else -> 0L
@@ -481,8 +351,7 @@ class LinePuppyView(
         lastParticleMs = now
         when {
             state == PuppyState.HAPPY -> spawnHeart()
-            state == PuppyState.SIGNATURE && currentCharacter == PuppyCharacter.MALTESE -> spawnHeart()
-            state == PuppyState.SIGNATURE -> spawnStar()
+            state == PuppyState.SIGNATURE -> spawnHeart()
             state == PuppyState.EAT -> spawnNote()
             state == PuppyState.SLEEP -> spawnZzz()
         }
@@ -523,19 +392,6 @@ class LinePuppyView(
             life = 1050f + random.nextFloat() * 300f,
             size = 1.05f + random.nextFloat() * .55f,
             angle = random.nextFloat() * 50f - 25f,
-        )
-    }
-
-    private fun spawnStar() {
-        spawnParticle(
-            type = PARTICLE_STAR,
-            x = 38f + random.nextFloat() * 64f,
-            y = 38f + random.nextFloat() * 62f,
-            vx = random.nextFloat() * 8f - 4f,
-            vy = -4f - random.nextFloat() * 8f,
-            life = 800f + random.nextFloat() * 420f,
-            size = .9f + random.nextFloat() * .7f,
-            angle = random.nextFloat() * 360f,
         )
     }
 
@@ -654,6 +510,11 @@ class LinePuppyView(
         canvas.drawOval(shadowRect, shadowPaint)
     }
 
+    /**
+     * Whole-body transforms. The v1.2 figure is one continuous soft-vinyl
+     * shell, so leg motion is expressed as a small bob/tilt instead of
+     * moving individual leg capsules (which used to create a belly seam).
+     */
     private fun applyStateTransform(canvas: Canvas) {
         canvas.scale(currentCharacter.visualScale, currentCharacter.visualScale, 70f, GROUND_Y)
         when (state) {
@@ -662,7 +523,6 @@ class LinePuppyView(
                 canvas.translate(0f, 6f)
             }
             PuppyState.EAT -> {
-                // Whole chubby body bows toward the bowl; no separate head seam.
                 val dip = (sin(timeSec * 6f - 1.57f) + 1f) * 1.4f
                 canvas.rotate(7f, 70f, GROUND_Y)
                 canvas.translate(0f, dip)
@@ -680,7 +540,10 @@ class LinePuppyView(
                 }
             }
             PuppyState.DIZZY -> canvas.translate(sin(timeSec * 9f) * 2.2f, 0f)
-            PuppyState.WALK -> canvas.rotate(sin(timeSec * 8f) * 1.8f, 70f, GROUND_Y)
+            PuppyState.WALK -> {
+                canvas.rotate(sin(timeSec * 8f) * 1.8f, 70f, GROUND_Y)
+                canvas.translate(0f, -abs(sin(timeSec * 8f)) * 1.2f)
+            }
             PuppyState.TALKING -> canvas.translate(0f, sin(timeSec * 18f) * .5f)
             else -> Unit
         }
@@ -692,23 +555,17 @@ class LinePuppyView(
             val alpha = (lifeRatio * 255f).toInt().coerceIn(0, 255)
             when (ptype[i]) {
                 PARTICLE_HEART -> {
-                    heartFill.color = 0xFFFF8FAB.toInt()
+                    heartFill.color = if (currentCharacter == PuppyCharacter.MALTESE) {
+                        PuppyPalette.HEART
+                    } else {
+                        PuppyPalette.ROSE
+                    }
                     heartFill.alpha = alpha
                     canvas.save()
                     canvas.translate(px[i], py[i])
                     canvas.rotate(pangle[i])
                     canvas.scale(psize[i], psize[i])
                     canvas.drawPath(heartPath, heartFill)
-                    canvas.restore()
-                }
-                PARTICLE_STAR -> {
-                    starFill.color = currentCharacter.signatureColor.toInt()
-                    starFill.alpha = alpha
-                    canvas.save()
-                    canvas.translate(px[i], py[i])
-                    canvas.rotate(pangle[i])
-                    canvas.scale(psize[i], psize[i])
-                    canvas.drawPath(starPath, starFill)
                     canvas.restore()
                 }
                 PARTICLE_NOTE -> {
@@ -734,38 +591,6 @@ class LinePuppyView(
 
     // ---- Precomputed paths ----
 
-    private fun buildCloud(
-        path: Path,
-        cx: Float,
-        cy: Float,
-        rx: Float,
-        ry: Float,
-        bumps: Int,
-        amplitude: Float,
-    ) {
-        for (i in 0 until CLOUD_STEPS) {
-            val angle = i.toFloat() / CLOUD_STEPS * TWO_PI
-            val radius = 1f + amplitude * cos(bumps * angle)
-            cloudXs[i] = cx + cos(angle) * rx * radius
-            cloudYs[i] = cy + sin(angle) * ry * radius
-        }
-        path.reset()
-        path.moveTo(
-            (cloudXs[CLOUD_STEPS - 1] + cloudXs[0]) / 2f,
-            (cloudYs[CLOUD_STEPS - 1] + cloudYs[0]) / 2f,
-        )
-        for (i in 0 until CLOUD_STEPS) {
-            val next = (i + 1) % CLOUD_STEPS
-            path.quadTo(
-                cloudXs[i],
-                cloudYs[i],
-                (cloudXs[i] + cloudXs[next]) / 2f,
-                (cloudYs[i] + cloudYs[next]) / 2f,
-            )
-        }
-        path.close()
-    }
-
     private fun buildHeartPath(path: Path) {
         path.reset()
         path.moveTo(0f, 3.8f)
@@ -776,53 +601,22 @@ class LinePuppyView(
         path.close()
     }
 
-    private fun buildStarPath(path: Path) {
-        path.reset()
-        path.moveTo(0f, -5.5f)
-        path.quadTo(1.4f, -1.4f, 5.5f, 0f)
-        path.quadTo(1.4f, 1.4f, 0f, 5.5f)
-        path.quadTo(-1.4f, 1.4f, -5.5f, 0f)
-        path.quadTo(-1.4f, -1.4f, 0f, -5.5f)
-        path.close()
-    }
-
-    private fun buildSpiralPath(path: Path) {
-        path.reset()
-        path.moveTo(0f, 0f)
-        val steps = 42
-        for (i in 1..steps) {
-            val t = i.toFloat() / steps
-            val angle = t * TWO_PI * 2.1f
-            val radius = .25f + t * 3.0f
-            path.lineTo(cos(angle) * radius, sin(angle) * radius)
-        }
-    }
-
     private companion object {
         const val DESIGN_SIZE = 140f
         const val GROUND_Y = 126f
-        const val STROKE = 3.2f
         const val MAX_PARTICLES = 40
-        const val CLOUD_STEPS = 96
 
         const val POOF_SWAP_MS = 180L
         const val POOF_TOTAL_MS = 360L
 
         const val PARTICLE_HEART = 0
-        const val PARTICLE_STAR = 1
-        const val PARTICLE_NOTE = 2
-        const val PARTICLE_ZZZ = 3
-        const val PARTICLE_SMOKE = 4
+        const val PARTICLE_NOTE = 1
+        const val PARTICLE_ZZZ = 2
+        const val PARTICLE_SMOKE = 3
 
         const val NOTE_TEXT = "♪"
         const val Z_TEXT = "Z"
 
-        val INK = 0xFF1E1E1E.toInt()
-        val MALTESE_BODY = 0xFFFFFFFF.toInt()
-        val GOLDEN_BODY = 0xFFDEB682.toInt()
-        val BLUSH = 0x99FFB6C1.toInt()
-
-        val LEG_OFFSETS = floatArrayOf(-17f, -5.5f, 5.5f, 17f)
         val TWO_PI = PI.toFloat() * 2f
     }
 }

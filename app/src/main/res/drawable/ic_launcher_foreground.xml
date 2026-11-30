@@ -1,96 +1,101 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Two character heads, matching the rig proportions and sticker palette. -->
+<!--
+  v1.2 two-heads icon, redrawn from the 3D concept three-view sheet:
+  XiaoJinMao on the left (cream gold #E5C298, long drop ears, coral collar),
+  XiaoBai on the right (pure white, round drop ears, no collar, no blush).
+  Clean face, coarse ink outline, soft-vinyl styling.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- ===== Golden retriever ===== -->
-    <!-- Long left ear (9 o'clock) -->
+    <!-- ===== XiaoJinMao (left) ===== -->
+    <!-- long outer drop ear (the inner ear is hidden behind XiaoBai's head,
+         so drawing only the outer one keeps two clean side-by-side faces) -->
     <path
-        android:fillColor="#DEB682"
+        android:fillColor="#E5C298"
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="3.4"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M31,44 C24,48 19,62 19,72 C19,79 22,84 27,84 C32,84 34,78 34,72 C34,63 34,52 31,44 Z" />
-    <!-- Long right ear (3 o'clock) -->
+        android:pathData="M24,32 C15,30 10,42 10,56 C10,66 14,72 20,72 C25,72 27,64 27,54 C27,44 26,36 24,32 Z" />
+    <!-- smooth round head -->
     <path
-        android:fillColor="#DEB682"
+        android:fillColor="#E5C298"
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
+        android:strokeWidth="3.2"
         android:strokeLineJoin="round"
-        android:pathData="M53,44 C60,48 65,62 65,72 C65,79 62,84 57,84 C52,84 50,78 50,72 C50,63 50,52 53,44 Z" />
-    <!-- Head -->
-    <path
-        android:fillColor="#DEB682"
-        android:strokeColor="#1E1E1E"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M42,35 a22,23 0 1,0 0,46 a22,23 0 1,0 0,-46 Z" />
-    <!-- Coral collar with dark edge -->
+        android:pathData="M40,29 C52,29 61,39 61,52 C61,65 52,75 40,75 C28,75 19,65 19,52 C19,39 28,29 40,29 Z" />
+    <!-- coral collar: dark edge + fill -->
     <path
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="5.2"
+        android:strokeWidth="7.0"
         android:strokeLineCap="round"
-        android:pathData="M28,73 L56,73" />
+        android:pathData="M21,70 Q39,76 55,70" />
     <path
-        android:strokeColor="#E57373"
-        android:strokeWidth="3.0"
+        android:strokeColor="#E85D5D"
+        android:strokeWidth="5.0"
         android:strokeLineCap="round"
-        android:pathData="M28,73 L56,73" />
-    <!-- Face -->
+        android:pathData="M21,70 Q39,76 55,70" />
+    <!-- dot eyes -->
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M34,54 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+        android:pathData="M33,49 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M50,54 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+        android:pathData="M47,49 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+    <!-- round nose -->
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M42,60 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        android:pathData="M40,53 C42.4,53 43.2,54.4 42.8,55.8 C42.4,57.1 41,57.7 40,57.7 C39,57.7 37.6,57.1 37.2,55.8 C36.8,54.4 37.6,53 40,53 Z" />
+    <!-- W smile -->
     <path
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="2.2"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
-        android:pathData="M38,64 Q42,68 46,64" />
+        android:pathData="M40,58 C37.5,61.5 35,62 33,59.5" />
     <path
-        android:fillColor="#FFB6C1"
-        android:pathData="M30,62 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
-    <path
-        android:fillColor="#FFB6C1"
-        android:pathData="M54,62 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:pathData="M40,58 C42.5,61.5 45,62 47,59.5" />
 
-    <!-- ===== Maltese ===== -->
+    <!-- ===== XiaoBai (right) ===== -->
+    <!-- round outer drop ear only (inner ear hidden behind XiaoJinMao) -->
+    <!-- round right drop ear -->
     <path
         android:fillColor="#FFFFFF"
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="3.4"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M74,30 C70,26 65,27 65,32 C60,33 58,38 60,42 C56,44 55,50 59,54 C55,57 56,64 61,67 C62,72 68,77 74,77 C80,77 86,72 87,67 C92,64 93,57 89,54 C93,50 92,44 88,42 C90,38 88,33 83,32 C83,27 78,26 74,30 Z" />
-    <!-- Face -->
+        android:pathData="M90,32 C98,29 103,39 103,51 C103,59 99,64 93,64 C88,64 86,58 86,50 C86,42 87,36 90,32 Z" />
+    <!-- smooth round head, no collar, no blush -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M76,30 C87,30 95,39 95,52 C95,65 87,74 76,74 C65,74 57,65 57,52 C57,39 65,30 76,30 Z" />
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M67,53 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+        android:pathData="M70,49 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M81,53 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+        android:pathData="M84,49 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
     <path
         android:fillColor="#1E1E1E"
-        android:pathData="M74,59 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+        android:pathData="M77,53 C79.4,53 80.2,54.4 79.8,55.8 C79.4,57.1 78,57.7 77,57.7 C76,57.7 74.6,57.1 74.2,55.8 C73.8,54.4 74.6,53 77,53 Z" />
     <path
         android:strokeColor="#1E1E1E"
-        android:strokeWidth="2.2"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
-        android:pathData="M70,63 Q74,67 78,63" />
+        android:pathData="M77,58 C74.5,61.5 72,62 70,59.5" />
     <path
-        android:fillColor="#FFB6C1"
-        android:pathData="M62,61 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
-    <path
-        android:fillColor="#FFB6C1"
-        android:pathData="M86,61 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:pathData="M77,58 C79.5,61.5 82,62 84,59.5" />
 </vector>
