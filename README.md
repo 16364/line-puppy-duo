@@ -76,6 +76,27 @@ gradle wrapper --gradle-version 8.9
 
 或用 Android Studio 直接打开项目同步。
 
+## 自动构建
+
+仓库内置 GitHub Actions（`.github/workflows/android-ci.yml`）：
+
+| 触发 | 行为 |
+| --- | --- |
+| push / PR 到 `main` | 单测 → Lint → 编译 APK → 上传 artifact（保留 30 天） |
+| 推送 `v*` 标签 | 同上，并自动创建 Release、附加 APK、生成发布说明 |
+| 手动 | Actions 页面点 `Run workflow` |
+
+每次构建约 2 分钟。下载最新的 APK：进入 [Actions](../../actions) → 最近一次成功的 `Android CI` → 页面底部 **Artifacts**。
+
+发布新版本：
+
+```bash
+# 先改 app/build.gradle.kts 里的 versionCode / versionName
+git commit -am "release: v1.0.3"
+git tag v1.0.3
+git push origin main --tags
+```
+
 ## 配置模型
 
 进入应用 → **API 配置**：
