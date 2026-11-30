@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">线条小狗</string>
+    <string name="pet_overlay_service_description">显示用户主动开启的可交互桌面宠物</string>
+    <string name="overlay_channel_name">线条小狗桌宠</string>
+    <string name="overlay_channel_description">桌宠正在桌面陪伴时显示的常驻通知</string>
+    <string name="overlay_notification_title">线条小狗正在陪伴你</string>
+    <string name="overlay_notification_text">轻触返回控制面板</string>
+    <string name="stop_pet">收起桌宠</string>
+    <string name="character_maltese">马尔济斯</string>
+    <string name="character_maltese_tagline">云朵白 · 傲娇小可爱</string>
+    <string name="character_golden_retriever">小金毛</string>
+    <string name="character_golden_retriever_tagline">暖金 · 温柔大暖男</string>
+    <string name="current_character">当前出战</string>
+    <string name="character_switch_hint">切换后桌面上的小狗会立即同步</string>
+</resources>

@@ -1,0 +1,993 @@
+package com.linepuppy.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.linepuppy.app.data.AppSettings
+import com.linepuppy.app.data.model.DEFAULT_GOLDEN_PROMPT
+import com.linepuppy.app.data.model.DEFAULT_MALTESE_PROMPT
+import com.linepuppy.app.model.PuppyCharacter
+import com.linepuppy.app.model.PuppyState
+import com.linepuppy.app.overlay.OverlayPermission
+import com.linepuppy.app.ui.ConnectionTestState
+import com.linepuppy.app.ui.MainViewModel
+import com.linepuppy.app.ui.PermissionUiState
+import com.linepuppy.app.ui.StartPetResult
+import com.linepuppy.app.ui.overlay.LinePuppyView
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: MainViewModel by viewModels()
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    private val overlaySettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            LinePuppyTheme {
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val permissions by viewModel.permissionState.collectAsStateWithLifecycle()
+                val isRunning by viewModel.isPetRunning.collectAsStateWithLifecycle()
+                val testState by viewModel.connectionTest.collectAsStateWithLifecycle()
+                MainPanel(
+                    settings = settings,
+                    permissions = permissions,
+                    isRunning = isRunning,
+                    testState = testState,
+                    onSelectCharacter = viewModel::selectCharacter,
+                    onScale = viewModel::setPetScale,
+                    onAlpha = viewModel::setPetAlpha,
+                    onAutonomousWalk = viewModel::setAutonomousWalk,
+                    onPreview = { state ->
+                        if (!viewModel.previewState(state)) {
+                            toast("请先开启桌宠，再预览动作")
+                        }
+                    },
+                    onSaveApi = { baseUrl, key, model, maltese, golden ->
+                        viewModel.saveApiSettings(baseUrl, key, model, maltese, golden)
+                        toast("API 配置已保存")
+                    },
+                    onTestApi = viewModel::testConnection,
+                    onRequestOverlay = {
+                        overlaySettingsLauncher.launch(OverlayPermission.settingsIntent(this))
+                    },
+                    onRequestNotification = ::requestNotificationPermission,
+                    onPrimaryAction = {
+                        when {
+                            !permissions.overlayGranted -> {
+                                overlaySettingsLauncher.launch(
+                                    OverlayPermission.settingsIntent(this),
+                                )
+                            }
+                            isRunning -> viewModel.stopPet()
+                            else -> when (val result = viewModel.startPet()) {
+                                StartPetResult.Started -> Unit
+                                StartPetResult.NeedsOverlayPermission -> {
+                                    overlaySettingsLauncher.launch(
+                                        OverlayPermission.settingsIntent(this),
+                                    )
+                                }
+                                is StartPetResult.Failed -> toast(result.reason)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshPermissions()
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainPanel(
+    settings: AppSettings,
+    permissions: PermissionUiState,
+    isRunning: Boolean,
+    testState: ConnectionTestState,
+    onSelectCharacter: (PuppyCharacter) -> Unit,
+    onScale: (Float) -> Unit,
+    onAlpha: (Float) -> Unit,
+    onAutonomousWalk: (Boolean) -> Unit,
+    onPreview: (PuppyState) -> Unit,
+    onSaveApi: (String, String, String, String, String) -> Unit,
+    onTestApi: (String, String, String, String, String) -> Unit,
+    onRequestOverlay: () -> Unit,
+    onRequestNotification: () -> Unit,
+    onPrimaryAction: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    var baseUrl by remember(settings.baseUrl) { mutableStateOf(settings.baseUrl) }
+    var apiKey by remember(settings.apiKey) { mutableStateOf(settings.apiKey) }
+    var modelName by remember(settings.modelName) { mutableStateOf(settings.modelName) }
+    var maltesePrompt by remember(settings.malteseSystemPrompt) {
+        mutableStateOf(settings.malteseSystemPrompt)
+    }
+    var goldenPrompt by remember(settings.goldenRetrieverSystemPrompt) {
+        mutableStateOf(settings.goldenRetrieverSystemPrompt)
+    }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("线条小狗") }) },
+        bottomBar = {
+            PetActionBar(
+                character = settings.selectedCharacter,
+                overlayGranted = permissions.overlayGranted,
+                isRunning = isRunning,
+                onClick = onPrimaryAction,
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            RuntimeHeader(
+                settings = settings,
+                permissions = permissions,
+                isRunning = isRunning,
+                onToggle = onPrimaryAction,
+            )
+            TabRow(selectedTabIndex = tab) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    text = { Text("桌宠") },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    text = { Text("API 配置") },
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                when (tab) {
+                    0 -> PetTab(
+                        settings = settings,
+                        permissions = permissions,
+                        isRunning = isRunning,
+                        onSelectCharacter = onSelectCharacter,
+                        onScale = onScale,
+                        onAlpha = onAlpha,
+                        onAutonomousWalk = onAutonomousWalk,
+                        onPreview = onPreview,
+                        onRequestOverlay = onRequestOverlay,
+                        onRequestNotification = onRequestNotification,
+                        onOpenApi = { tab = 1 },
+                    )
+                    else -> ApiTab(
+                        baseUrl = baseUrl,
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        maltesePrompt = maltesePrompt,
+                        goldenPrompt = goldenPrompt,
+                        testState = testState,
+                        onBaseUrlChange = { baseUrl = it },
+                        onApiKeyChange = { apiKey = it },
+                        onModelChange = { modelName = it },
+                        onMaltesePromptChange = { maltesePrompt = it },
+                        onGoldenPromptChange = { goldenPrompt = it },
+                        onResetPrompts = {
+                            maltesePrompt = DEFAULT_MALTESE_PROMPT
+                            goldenPrompt = DEFAULT_GOLDEN_PROMPT
+                        },
+                        onSave = {
+                            onSaveApi(
+                                baseUrl,
+                                apiKey,
+                                modelName,
+                                maltesePrompt,
+                                goldenPrompt,
+                            )
+                        },
+                        onTest = {
+                            onTestApi(
+                                baseUrl,
+                                apiKey,
+                                modelName,
+                                maltesePrompt,
+                                goldenPrompt,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuntimeHeader(
+    settings: AppSettings,
+    permissions: PermissionUiState,
+    isRunning: Boolean,
+    onToggle: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF6E9)),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(if (isRunning) Color(0xFF43A047) else Color(0xFFBDBDBD)),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isRunning) "桌宠正在陪伴你" else "桌宠已收起",
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "当前出战：${characterLabel(settings.selectedCharacter)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                StatusChip(
+                    text = if (permissions.overlayGranted) "悬浮窗✓" else "悬浮窗缺失",
+                    good = permissions.overlayGranted,
+                )
+                Spacer(Modifier.height(4.dp))
+                StatusChip(
+                    text = if (permissions.notificationsGranted) "通知✓" else "通知未开",
+                    good = permissions.notificationsGranted,
+                )
+                Spacer(Modifier.height(5.dp))
+                Switch(
+                    checked = isRunning,
+                    onCheckedChange = { onToggle() },
+                    enabled = permissions.overlayGranted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(text: String, good: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (good) Color(0xFFE5F5E8) else Color(0xFFFFE6E6),
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (good) Color(0xFF2E7D32) else Color(0xFFC62828),
+        )
+    }
+}
+
+@Composable
+private fun PetActionBar(
+    character: PuppyCharacter,
+    overlayGranted: Boolean,
+    isRunning: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            if (!overlayGranted) {
+                Text(
+                    text = "先完成“显示在其他应用上层”授权，才能召唤桌宠。",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            Button(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                onClick = onClick,
+            ) {
+                Text(
+                    text = when {
+                        !overlayGranted -> "前往授权悬浮窗"
+                        isRunning -> "收起桌宠"
+                        else -> "开启桌宠 · ${characterLabel(character)}"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PetTab(
+    settings: AppSettings,
+    permissions: PermissionUiState,
+    isRunning: Boolean,
+    onSelectCharacter: (PuppyCharacter) -> Unit,
+    onScale: (Float) -> Unit,
+    onAlpha: (Float) -> Unit,
+    onAutonomousWalk: (Boolean) -> Unit,
+    onPreview: (PuppyState) -> Unit,
+    onRequestOverlay: () -> Unit,
+    onRequestNotification: () -> Unit,
+    onOpenApi: () -> Unit,
+) {
+    var scaleValue by remember(settings.petScale) {
+        mutableFloatStateOf(settings.petScale)
+    }
+    var alphaValue by remember(settings.petAlpha) {
+        mutableFloatStateOf(settings.petAlpha)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SectionTitle("双角色舞台")
+        PuppyCharacter.entries
+            .sortedBy { if (it == settings.selectedCharacter) 0 else 1 }
+            .forEach { character ->
+                CharacterStageCard(
+                    character = character,
+                    selected = character == settings.selectedCharacter,
+                    onSelect = { onSelectCharacter(character) },
+                )
+            }
+
+        SectionTitle("外观与行为")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SliderRow(
+                    title = "桌宠大小",
+                    valueText = "${(scaleValue * 100).roundToInt()}%",
+                ) {
+                    Slider(
+                        value = scaleValue,
+                        onValueChange = {
+                            scaleValue = it
+                            onScale(it)
+                        },
+                        valueRange = 0.5f..1.5f,
+                        steps = 19,
+                    )
+                }
+                SliderRow(
+                    title = "透明度",
+                    valueText = "${(alphaValue * 100).roundToInt()}%",
+                ) {
+                    Slider(
+                        value = alphaValue,
+                        onValueChange = {
+                            alphaValue = it
+                            onAlpha(it)
+                        },
+                        valueRange = 0.3f..1.0f,
+                        steps = 13,
+                    )
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("自主漫步", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "空闲 30 秒后，小狗会自己在桌面走走",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.autonomousWalkEnabled,
+                        onCheckedChange = onAutonomousWalk,
+                    )
+                }
+            }
+        }
+
+        SectionTitle("动作预览")
+        ActionPreviewCard(isRunning = isRunning, onPreview = onPreview)
+
+        SectionTitle("权限与接口")
+        PermissionRow(
+            title = "显示在其他应用上层",
+            description = "悬浮窗运行必需",
+            granted = permissions.overlayGranted,
+            actionLabel = "去授权",
+            onAction = onRequestOverlay,
+        )
+        PermissionRow(
+            title = "通知权限",
+            description = "显示前台服务通知",
+            granted = permissions.notificationsGranted,
+            actionLabel = "允许",
+            onAction = onRequestNotification,
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("API 配置", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (settings.apiKey.isBlank()) {
+                            "还没填写 API Key，聊天会显示卖萌报错"
+                        } else {
+                            "已配置 · ${settings.modelName}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedButton(onClick = onOpenApi) {
+                    Text(if (settings.apiKey.isBlank()) "去配置" else "查看")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CharacterStageCard(
+    character: PuppyCharacter,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val background = when (character) {
+        PuppyCharacter.MALTESE -> Color(0xFFEAF1FF)
+        PuppyCharacter.GOLDEN_RETRIEVER -> Color(0xFFFFF0D8)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = background),
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AndroidView(
+                factory = { context -> LinePuppyView(context, character) },
+                update = { view -> view.setCharacter(character) },
+                modifier = Modifier.size(118.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = characterLabel(character),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = characterTagline(character),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF5C5650),
+                )
+                Spacer(Modifier.height(8.dp))
+                if (selected) {
+                    Text(
+                        "当前出战",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                } else {
+                    OutlinedButton(onClick = onSelect) {
+                        Text("切换出战")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    title: String,
+    valueText: String,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Text(valueText, color = MaterialTheme.colorScheme.primary)
+    }
+    content()
+}
+
+@Composable
+private fun ActionPreviewCard(
+    isRunning: Boolean,
+    onPreview: (PuppyState) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!isRunning) {
+                Text(
+                    "开启桌宠后可让它在桌面上演示动作。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            PreviewRow(
+                listOf(
+                    PuppyState.IDLE to "待机",
+                    PuppyState.WALK to "漫步",
+                    PuppyState.HAPPY to "开心",
+                ),
+                isRunning,
+                onPreview,
+            )
+            PreviewRow(
+                listOf(
+                    PuppyState.EAT to "吃饭",
+                    PuppyState.SLEEP to "睡觉",
+                    PuppyState.DRAGGED to "被拎起",
+                ),
+                isRunning,
+                onPreview,
+            )
+            PreviewRow(
+                listOf(
+                    PuppyState.TALKING to "说话",
+                    PuppyState.DIZZY to "晕晕",
+                    PuppyState.SIGNATURE to "招牌",
+                ),
+                isRunning,
+                onPreview,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewRow(
+    states: List<Pair<PuppyState, String>>,
+    enabled: Boolean,
+    onPreview: (PuppyState) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        states.forEach { (state, label) ->
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = enabled,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 4.dp,
+                    vertical = 8.dp,
+                ),
+                onClick = { onPreview(state) },
+            ) {
+                Text(label, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    description: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (granted) {
+                Color(0xFFE9F6EC)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (granted) {
+                Text("✓ 已授权", color = Color(0xFF2E7D32), style = MaterialTheme.typography.labelMedium)
+            } else {
+                OutlinedButton(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiTab(
+    baseUrl: String,
+    apiKey: String,
+    modelName: String,
+    maltesePrompt: String,
+    goldenPrompt: String,
+    testState: ConnectionTestState,
+    onBaseUrlChange: (String) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onMaltesePromptChange: (String) -> Unit,
+    onGoldenPromptChange: (String) -> Unit,
+    onResetPrompts: () -> Unit,
+    onSave: () -> Unit,
+    onTest: () -> Unit,
+) {
+    var showKey by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SectionTitle("接口参数")
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = onBaseUrlChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Base URL") },
+            placeholder = { Text("https://api.openai.com/v1") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+        )
+        Text(
+            "OpenAI https://api.openai.com/v1 · DeepSeek https://api.deepseek.com/v1\n" +
+                "Moonshot https://api.moonshot.cn/v1 · OpenRouter https://openrouter.ai/api/v1\n" +
+                "Ollama http://电脑IP:11434/v1",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = onApiKeyChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("API Key") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            visualTransformation = if (showKey) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                TextButton(onClick = { showKey = !showKey }) {
+                    Text(if (showKey) "隐藏" else "显示")
+                }
+            },
+        )
+        OutlinedTextField(
+            value = modelName,
+            onValueChange = onModelChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Model Name") },
+            placeholder = { Text("gpt-4o-mini / deepseek-chat") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+        )
+        Text(
+            "模型名必须和 Base URL 的服务商一致：deepseek-chat 不能配 OpenAI 地址，gpt-4o-mini 也不能配 DeepSeek。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        SectionTitle("双角色人设")
+        Text(
+            "支持 {time} 与 {battery} 占位符；留空保存时会恢复内置人设。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = maltesePrompt,
+            onValueChange = onMaltesePromptChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("马尔济斯 System Prompt") },
+            minLines = 5,
+            maxLines = 10,
+            textStyle = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+            shape = RoundedCornerShape(16.dp),
+        )
+        OutlinedTextField(
+            value = goldenPrompt,
+            onValueChange = onGoldenPromptChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("小金毛 System Prompt") },
+            minLines = 5,
+            maxLines = 10,
+            textStyle = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+            shape = RoundedCornerShape(16.dp),
+        )
+        TextButton(onClick = onResetPrompts) {
+            Text("恢复默认双人设")
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                modifier = Modifier.weight(1f),
+                onClick = onSave,
+            ) {
+                Text("保存配置")
+            }
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = testState != ConnectionTestState.Testing,
+                onClick = onTest,
+            ) {
+                Text(if (testState == ConnectionTestState.Testing) "测试中…" else "测试连接")
+            }
+        }
+
+        ApiTestResult(testState)
+        Text(
+            "API Key 保存在本机 Preferences DataStore，不上传到除所选模型服务之外的地方。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ApiTestResult(state: ConnectionTestState) {
+    when (state) {
+        ConnectionTestState.Idle -> Unit
+        ConnectionTestState.Testing -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("正在连接模型…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        is ConnectionTestState.Success -> {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFE9F6EC)),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "连接成功 · 首字 ${state.firstTokenMs}ms · 总 ${state.totalMs}ms",
+                        color = Color(0xFF2E7D32),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(state.reply, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        is ConnectionTestState.Failure -> {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                ),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        state.message,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    if (!state.technical.isNullOrBlank()) {
+                        SelectionContainer {
+                            Text(
+                                text = state.technical,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = .85f),
+                            )
+                        }
+                    }
+                    Text(
+                        "常见原因：Base URL 未包含 /v1、模型名与服务商不匹配、或代理返回 400/404。",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = .8f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+private fun characterLabel(character: PuppyCharacter): String =
+    if (character == PuppyCharacter.MALTESE) "马尔济斯" else "小金毛"
+
+private fun characterTagline(character: PuppyCharacter): String =
+    if (character == PuppyCharacter.MALTESE) "云朵白 · 傲娇小可爱" else "暖金 · 温柔大暖男"
+
+private val LinePuppyColors = lightColorScheme(
+    primary = Color(0xFF6750A4),
+    secondary = Color(0xFFE57373),
+    background = Color(0xFFFFFBF5),
+    surface = Color(0xFFFFFBF5),
+    primaryContainer = Color(0xFFEDE7F6),
+    secondaryContainer = Color(0xFFFFE3EC),
+)
+
+@Composable
+private fun LinePuppyTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = LinePuppyColors, content = content)
+}

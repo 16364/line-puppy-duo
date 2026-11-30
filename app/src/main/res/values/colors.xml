@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reserved for XML-only surfaces (launcher icon, notification). Compose colors
+         live in MainActivity's theme and do not need duplicate XML entries. -->
+    <color name="puppy_cream">#FFFDF8</color>
+    <color name="puppy_ink">#242321</color>
+</resources>

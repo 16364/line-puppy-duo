@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing & secrets
+*.jks
+*.keystore
+api_secrets.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Internal working notes (learning log, generated previews)
+.learnings/
+/preview-*.png
+
+# Kotlin/IDE caches
+.kotlin/
