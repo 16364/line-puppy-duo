@@ -9,12 +9,13 @@
 - 语言 / 架构：Kotlin · Coroutines · Flow · MVVM
 - 主界面：Jetpack Compose（Material 3）
 - 悬浮窗：原生 `WindowManager` + `ForegroundService`（适配 Android 14+ `specialUse`）
-- 动画：纯 `Canvas` 程序化矢量绘制，零外部素材依赖
+- 动画：纯 `Canvas` 绘制，**轮廓几何由 SVG 真源提供**（`assets/svg/puppy_rig.svg`），运行时解析为 `Path`；动画相位仍全程序化，零第三方图形库
 - 依赖：OkHttp（SSE 流式）、DataStore Preferences
 
-![v1.2 双角色](docs/preview-rig.png)
+![v1.3 双角色](docs/preview-rig.png)
 
-> 上图为 v1.2 待机与招牌动作（小白抱红爱心 / 小金毛举粉玫瑰）。造型依据
+> 上图为待机与招牌动作（小白抱红爱心 / 小金毛举粉玫瑰），由 `tools/preview_rig.py`
+> 直接读取 App 使用的同一份 SVG 真源渲染。造型依据
 > 《小白 × 小金毛 · 3D 角色概念与三视图定稿》，在 2D Canvas 中重绘；
 > 完整比例、色板与骨骼见 [docs/RIG_SPEC.md](docs/RIG_SPEC.md)。
 
@@ -55,6 +56,21 @@
 > 这是 **2D 重绘，不是 3D 模型**：当前 App 没有 3D 运行时，装不了
 > glTF/FBX；三视图只作为造型标准（正/侧/背分别约束剪影、进深与脚底）。
 > 若要真 3D 版，需另做模型与引擎，不与本 Canvas 渲染混用。
+
+### v1.3 SVG 几何真源
+
+形象静态轮廓改为以 SVG 为唯一来源，动画引擎完全不动：
+
+| 环节 | 实现 |
+| --- | --- |
+| 几何真源 | `app/src/main/assets/svg/puppy_rig.svg`（16 条轮廓：壳体 / 4 耳 / 五官 / 项圈 / 爱心 / 玫瑰等） |
+| 运行时解析 | `SvgPathParser`（精简 SVG 命令解析器）→ `SvgPathLoader`（按 id 提供 `Path`） |
+| 渲染 | `PuppyRigRenderer` 从 `SvgPathLoader` 取 `Path`；`LinePuppyView` 的 tick / 变换 / 粒子零改动 |
+| 视觉 QA | `tools/preview_rig.py` 读同一份 SVG 渲染，预览与真机同源 |
+
+> 换源后与 v1.2 预览像素级一致（平均差 0.2/255）。眼睛、脚底、圆球尾与
+> 眩晕/玫瑰螺旋这类**随动画状态变化的图元**仍由代码程序化绘制，故不在 SVG 内。
+> 改形象只需编辑 SVG 的 `d`，App 与预览同时更新，无需触碰动画代码。
 
 ### 对话
 
@@ -150,6 +166,9 @@ app/src/main/java/com/linepuppy/app/
 ├── ui/MainViewModel.kt             # 配置读写 / 连接测试 / 动作预览
 ├── ui/overlay/
 │   ├── LinePuppyView.kt            # 双角色 Canvas + 9 态动画 + 粒子
+│   ├── PuppyRigRenderer.kt         # 从 SVG 取轮廓 + 绘制 / 渐变 / Canvas 变换
+│   ├── SvgPathParser.kt            # 精简 SVG path → android.graphics.Path
+│   ├── SvgPathLoader.kt            # 读 assets/svg 按 id 供给 Path
 │   ├── SpeechBubbleView.kt         # 手绘气泡
 │   ├── FloatingChatInputWindow.kt  # 焦点安全输入框
 │   └── RadialMenuOverlay.kt        # 环形菜单
@@ -162,8 +181,11 @@ app/src/main/java/com/linepuppy/app/
 │   ├── model/{ApiConfig,ChatMessage,DefaultPersonas}.kt
 │   ├── network/OpenAiSseClient.kt
 │   └── repository/{ChatRepository,PhraseRepository}.kt
-├── model/{PuppyCharacter,PuppyState}.kt
+├── model/{PuppyCharacter,PuppyState,PuppyRig}.kt
 └── overlay/                        # 窗口权限、几何、触摸控制
+
+app/src/main/assets/
+└── svg/puppy_rig.svg               # ★ 双角色形象几何唯一真源（16 条轮廓）
 ```
 
 ## 已知限制

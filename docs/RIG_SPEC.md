@@ -1,4 +1,4 @@
-# 线条小狗 · v1.2 共享骨骼与视觉规范
+# 线条小狗 · v1.3 共享骨骼与视觉规范
 
 > 造型依据：用户提供的《小白 × 小金毛 · 3D 角色概念与三视图定稿》
 > （哑光软胶盲盒手办风格，纯白 `#FFFFFF` / 奶油金 `#E5C298` / 珊瑚红项圈）。
@@ -40,6 +40,28 @@
 
 两只的耳朵都是独立 Path（不再把小白耳并入云朵剪影），因此都能随
 `earSpring` 摆动。耳内有裁剪的暗部椭圆表现软胶厚度。
+
+### 2.1 SVG 几何真源（v1.3）
+
+静态轮廓的唯一来源是 `app/src/main/assets/svg/puppy_rig.svg`，共 16 条带
+`id` 的 path，坐标即上文 140×140 设计空间：
+
+| id | 含义 |
+| --- | --- |
+| `body` | 头 + 身 + 两腿 + U 形缺口的单一闭合壳体 |
+| `ear_maltese_left/right` | 小白圆垂耳 |
+| `ear_retriever_left/right` | 小金毛长垂耳 |
+| `nose` / `mouth_left` / `mouth_right` | 黑鼻与 W 嘴 |
+| `collar` | 珊瑚红项圈带（仅小金毛绘制） |
+| `heart` / `hug_left` / `hug_right` | 大爱心与环抱手臂（小白招牌） |
+| `rose_arm` / `rose_stem` / `rose_leaf_left` / `rose_leaf_right` | 玫瑰与举臂（小金毛招牌） |
+
+- 运行时：`SvgPathParser` 把 `d` 解析成 `Path`，`SvgPathLoader` 按 id 供给
+  `PuppyRigRenderer`；解析只支持形象用到的 M/L/H/V/C/S/Q/T/Z 命令。
+- 不在 SVG 内的图元：眼睛（随状态变形）、脚底/高光、圆球尾、食盆、
+  眩晕与玫瑰螺旋——它们随动画状态变化，继续在渲染器里程序化绘制。
+- 改形象：编辑 SVG 的 `d` 即可，App 与 `tools/preview_rig.py` 预览同时更新；
+  动画引擎（`LinePuppyView`）无需改动。
 
 ## 3. 色板
 

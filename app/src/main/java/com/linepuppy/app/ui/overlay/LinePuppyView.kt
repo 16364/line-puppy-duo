@@ -78,7 +78,8 @@ class LinePuppyView(
     private var lastFrameMs = 0L
     private var timeSec = 0f
     private var unit = 1f
-    private val rigRenderer = PuppyRigRenderer()
+    // Geometry comes from assets/svg/puppy_rig.svg; animation ticker unchanged.
+    private val rigRenderer = PuppyRigRenderer(SvgPathLoader(context))
 
     private val random = Random.Default
     private val overshoot = OvershootInterpolator()

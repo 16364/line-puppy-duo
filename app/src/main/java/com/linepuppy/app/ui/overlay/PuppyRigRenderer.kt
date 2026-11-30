@@ -34,10 +34,16 @@ import kotlin.math.sin
  *  - cream-gold #E5C298, coral collar, ball tail, black soles, no blush
  *  - signature props: Maltese hugs a big coral heart, Retriever raises a rose
  *
- * Every Paint / Path / RectF is preallocated; draw() allocates nothing.
- * Geometry constants here are mirrored by tools/preview_rig.py for visual QA.
+ * Every Paint / RectF is preallocated; draw() allocates nothing.
+ *
+ * v1.3: the static silhouette geometry now comes from assets/svg/puppy_rig.svg
+ * via [SvgPathLoader] (the single source of truth). The animation engine in
+ * LinePuppyView and the Canvas transforms / gradients here are unchanged;
+ * only where the Path objects come from was switched from hardcoded cubicTo
+ * calls to parsed SVG. Dynamic primitives (eyes, soles, FX spirals) stay
+ * procedural because they are driven by animation state.
  */
-class PuppyRigRenderer {
+class PuppyRigRenderer(private val svg: SvgPathLoader) {
 
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = PuppyPalette.OUTLINE
@@ -152,23 +158,24 @@ class PuppyRigRenderer {
         style = Paint.Style.FILL
     }
 
-    // ---- Precomputed geometry ----
-    private val bodyPath = Path()
-    private val malteseEarLeft = Path()
-    private val malteseEarRight = Path()
-    private val retrieverEarLeft = Path()
-    private val retrieverEarRight = Path()
-    private val hugLeft = Path()
-    private val hugRight = Path()
-    private val roseArm = Path()
-    private val roseStem = Path()
-    private val roseLeafLeft = Path()
-    private val roseLeafRight = Path()
-    private val heartLarge = Path()
-    private val collarPath = Path()
-    private val nosePath = Path()
-    private val mouthLeft = Path()
-    private val mouthRight = Path()
+    // ---- Geometry: static silhouettes parsed from the SVG source of truth ----
+    // Dynamic FX (spirals) stay procedural; they move with animation state.
+    private val bodyPath: Path = svg.path("body")
+    private val malteseEarLeft: Path = svg.path("ear_maltese_left")
+    private val malteseEarRight: Path = svg.path("ear_maltese_right")
+    private val retrieverEarLeft: Path = svg.path("ear_retriever_left")
+    private val retrieverEarRight: Path = svg.path("ear_retriever_right")
+    private val hugLeft: Path = svg.path("hug_left")
+    private val hugRight: Path = svg.path("hug_right")
+    private val roseArm: Path = svg.path("rose_arm")
+    private val roseStem: Path = svg.path("rose_stem")
+    private val roseLeafLeft: Path = svg.path("rose_leaf_left")
+    private val roseLeafRight: Path = svg.path("rose_leaf_right")
+    private val heartLarge: Path = svg.path("heart")
+    private val collarPath: Path = svg.path("collar")
+    private val nosePath: Path = svg.path("nose")
+    private val mouthLeft: Path = svg.path("mouth_left")
+    private val mouthRight: Path = svg.path("mouth_right")
     private val roseSpiral = Path()
     private val spiral = Path()
 
@@ -182,79 +189,9 @@ class PuppyRigRenderer {
     private val roseOval = RectF()
 
     init {
-        // ONE continuous shell: head, body, both short legs and the U-shaped
-        // gap between them are a single closed path. Drawing the legs as
-        // separate capsules produced a visible seam across the belly, which
-        // the soft-vinyl reference does not have.
-        bodyPath.moveTo(70f, 26f)
-        bodyPath.cubicTo(87f, 26f, 98f, 38f, 98f, 56f)
-        bodyPath.cubicTo(98f, 70f, 97f, 78f, 96f, 84f)
-        bodyPath.cubicTo(103f, 88f, 104f, 100f, 98f, 106f)
-        bodyPath.cubicTo(96f, 109f, 94f, 111f, 92f, 112f)
-        bodyPath.cubicTo(92f, 118f, 91f, 123f, 88f, 126f)
-        bodyPath.lineTo(74f, 126f)
-        bodyPath.cubicTo(74f, 118f, 74f, 112f, 74f, 109f)
-        bodyPath.cubicTo(72f, 106f, 68f, 106f, 66f, 109f)
-        bodyPath.cubicTo(66f, 112f, 66f, 118f, 66f, 126f)
-        bodyPath.lineTo(52f, 126f)
-        bodyPath.cubicTo(49f, 123f, 48f, 118f, 48f, 112f)
-        bodyPath.cubicTo(46f, 111f, 44f, 109f, 42f, 106f)
-        bodyPath.cubicTo(36f, 100f, 37f, 88f, 44f, 84f)
-        bodyPath.cubicTo(43f, 78f, 42f, 70f, 42f, 56f)
-        bodyPath.cubicTo(42f, 38f, 53f, 26f, 70f, 26f)
-        bodyPath.close()
-
-        // Maltese: shorter, rounder drop ears at the temples.
-        buildEar(malteseEarLeft, 46f, 38f, 24f, 54f, 34f, 72f, long = false)
-        buildEar(malteseEarRight, 94f, 38f, 116f, 54f, 106f, 72f, long = false)
-        // Retriever: longer, thinner drop ears (about 50% of head height).
-        buildEar(retrieverEarLeft, 46f, 36f, 22f, 60f, 36f, 88f, long = true)
-        buildEar(retrieverEarRight, 94f, 36f, 118f, 60f, 104f, 88f, long = true)
-
-        // Short paws reaching inward to cradle the heart (Maltese signature).
-        // Keeping them short avoids the "two rings on the hips" artefact of a
-        // full U-shaped arm loop overlapping the body outline.
-        hugLeft.moveTo(46f, 88f)
-        hugLeft.cubicTo(47f, 95f, 52f, 96f, 56f, 88f)
-        hugRight.moveTo(94f, 88f)
-        hugRight.cubicTo(93f, 95f, 88f, 96f, 84f, 88f)
-
-        // Raised arm holding the rose (Retriever signature).
-        roseArm.moveTo(46f, 88f)
-        roseArm.cubicTo(38f, 84f, 33f, 78f, 33f, 70f)
-        roseStem.moveTo(33f, 70f)
-        roseStem.quadTo(29f, 84f, 34f, 97f)
-        roseLeafLeft.moveTo(31f, 84f)
-        roseLeafLeft.quadTo(19f, 77f, 21f, 88f)
-        roseLeafLeft.quadTo(25f, 91f, 31f, 84f)
-        roseLeafRight.moveTo(33f, 90f)
-        roseLeafRight.quadTo(45f, 83f, 43f, 95f)
-        roseLeafRight.quadTo(39f, 97f, 33f, 90f)
-
-        // Big coral heart, centred on the chest.
-        heartLarge.moveTo(70f, 103f)
-        heartLarge.cubicTo(61f, 95f, 54f, 89f, 54f, 82f)
-        heartLarge.cubicTo(54f, 74f, 62f, 72f, 70f, 80f)
-        heartLarge.cubicTo(78f, 72f, 86f, 74f, 86f, 82f)
-        heartLarge.cubicTo(86f, 89f, 79f, 95f, 70f, 103f)
-        heartLarge.close()
-
-        // Curved coral collar band (front view of the three-view sheet).
-        collarPath.moveTo(48f, 77f)
-        collarPath.quadTo(70f, 83f, 92f, 77f)
-
-        // Rounded black nose and the W-shaped smile.
-        nosePath.moveTo(70f, 58.2f)
-        nosePath.cubicTo(72.6f, 58.2f, 73.6f, 59.8f, 73.1f, 61.4f)
-        nosePath.cubicTo(72.6f, 62.9f, 71f, 63.6f, 70f, 63.6f)
-        nosePath.cubicTo(69f, 63.6f, 67.4f, 62.9f, 66.9f, 61.4f)
-        nosePath.cubicTo(66.4f, 59.8f, 67.4f, 58.2f, 70f, 58.2f)
-        nosePath.close()
-        mouthLeft.moveTo(70f, 63.6f)
-        mouthLeft.cubicTo(67.5f, 67.4f, 64.4f, 68f, 62.2f, 65.2f)
-        mouthRight.moveTo(70f, 63.6f)
-        mouthRight.cubicTo(72.5f, 67.4f, 75.6f, 68f, 77.8f, 65.2f)
-
+        // All static silhouettes are loaded from assets/svg/puppy_rig.svg by
+        // SvgPathLoader. Only animation-driven FX spirals remain procedural:
+        // their centres move with state, so they are intentionally not in SVG.
         buildSpiralPath(spiral)
         buildRoseSpiral(roseSpiral)
     }
@@ -555,47 +492,6 @@ class PuppyRigRenderer {
     // ---------------------------------------------------------------
     // Precomputed geometry helpers
     // ---------------------------------------------------------------
-
-    /**
-     * Builds a hanging ear from a temple root to a rounded tip.
-     * [long] selects the Retriever's longer, thinner silhouette.
-     */
-    private fun buildEar(
-        path: Path,
-        rootX: Float,
-        rootY: Float,
-        outerX: Float,
-        outerY: Float,
-        tipX: Float,
-        tipY: Float,
-        long: Boolean,
-    ) {
-        val mirror = if (rootX < 70f) 1f else -1f
-        val sway = if (long) 4f else 2f
-        path.reset()
-        path.moveTo(rootX, rootY)
-        path.cubicTo(
-            rootX - 10f * mirror, rootY - 4f,
-            outerX - sway * mirror, outerY - 12f,
-            outerX, outerY,
-        )
-        path.cubicTo(
-            outerX - 2f * mirror, outerY + 10f,
-            outerX + 6f * mirror, tipY + 4f,
-            tipX, tipY,
-        )
-        path.cubicTo(
-            tipX + 7f * mirror, tipY,
-            tipX + 9f * mirror, tipY - 10f,
-            rootX + 1f * mirror, rootY + 18f,
-        )
-        path.cubicTo(
-            rootX + 2f * mirror, rootY + 8f,
-            rootX + 1f * mirror, rootY + 2f,
-            rootX, rootY,
-        )
-        path.close()
-    }
 
     private fun buildSpiralPath(path: Path) {
         path.reset()

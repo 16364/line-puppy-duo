@@ -1,12 +1,16 @@
-"""Visual QA for the v1.2 soft-vinyl rig (not shipped in the APK).
+"""Visual QA for the v1.3 SVG-backed soft-vinyl rig (not shipped in the APK).
 
-Mirrors PuppyRigRenderer.kt geometry so the two breeds can be inspected
-without an Android device. Four panels: idle x2 and signature x2.
+Geometry is read from the SAME file the Android app parses at runtime:
+    app/src/main/assets/svg/puppy_rig.svg
+so this preview is guaranteed to match the app's silhouettes. Only animation-
+driven primitives (eyes, soles, tail sphere, FX spirals) stay procedural here,
+exactly as they do in PuppyRigRenderer.kt.
 
 Usage:  python3 tools/preview_rig.py
 Output: docs/preview-rig.png
 """
 from pathlib import Path
+import re
 from PIL import Image, ImageDraw, ImageChops, ImageFilter
 import numpy as np
 import math
@@ -15,6 +19,7 @@ S = 140          # design-space size
 K = 3            # pixels per design unit
 W = S * K
 ROOT = Path(__file__).resolve().parent.parent
+SVG = ROOT / "app" / "src" / "main" / "assets" / "svg" / "puppy_rig.svg"
 OUT = ROOT / "docs" / "preview-rig.png"
 
 INK = (30, 30, 30, 255)
@@ -44,65 +49,113 @@ def box(x0, y0, x1, y1):
     return [P(x0), P(y0), P(x1), P(y1)]
 
 
-def cubic(p0, c1, c2, p3, steps=22):
-    pts = []
+# ---------------------------------------------------------------------------
+# SVG source of truth
+# ---------------------------------------------------------------------------
+PATH_RE = re.compile(r'<path\s+id="([^"]+)"\s+d="([^"]+)"[^>]*>')
+TOKEN_RE = re.compile(r'[MmLlHhVvCcSsQqTtZz]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?')
+REQUIRED_IDS = [
+    "body", "ear_maltese_left", "ear_maltese_right",
+    "ear_retriever_left", "ear_retriever_right",
+    "nose", "mouth_left", "mouth_right", "collar",
+    "heart", "hug_left", "hug_right",
+    "rose_arm", "rose_stem", "rose_leaf_left", "rose_leaf_right",
+]
+
+
+def load_svg_paths():
+    text = SVG.read_text(encoding="utf-8")
+    found = {m.group(1): m.group(2) for m in PATH_RE.finditer(text)}
+    missing = [i for i in REQUIRED_IDS if i not in found]
+    if missing:
+        raise SystemExit(f"SVG 真源缺少 path id: {missing}")
+    return found
+
+
+PATHS = load_svg_paths()
+
+
+def _cubic(p0, c1, c2, p3, steps=22):
+    out = []
     for i in range(steps + 1):
         t = i / steps
         u = 1 - t
-        x = u**3 * p0[0] + 3*u*u*t * c1[0] + 3*u*t*t * c2[0] + t**3 * p3[0]
-        y = u**3 * p0[1] + 3*u*u*t * c1[1] + 3*u*t*t * c2[1] + t**3 * p3[1]
-        pts.append((P(x), P(y)))
-    return pts
+        out.append((u**3*p0[0] + 3*u*u*t*c1[0] + 3*u*t*t*c2[0] + t**3*p3[0],
+                    u**3*p0[1] + 3*u*u*t*c1[1] + 3*u*t*t*c2[1] + t**3*p3[1]))
+    return out
 
 
-def path_from(segments):
-    pts = []
-    for seg in segments:
-        pts.extend(cubic(*seg)[:-1])
-    return pts
+def _quad(p0, c, p1, steps=24):
+    out = []
+    for i in range(steps + 1):
+        t = i / steps
+        u = 1 - t
+        out.append((u*u*p0[0] + 2*u*t*c[0] + t*t*p1[0],
+                    u*u*p0[1] + 2*u*t*c[1] + t*t*p1[1]))
+    return out
 
 
-BODY = [
-    ((70, 26), (87, 26), (98, 38), (98, 56)),
-    ((98, 56), (98, 70), (97, 78), (96, 84)),
-    ((96, 84), (103, 88), (104, 100), (98, 106)),
-    ((98, 106), (96, 109), (94, 111), (92, 112)),
-    ((92, 112), (92, 118), (91, 123), (88, 126)),
-    ((88, 126), (81, 126), (77, 126), (74, 126)),   # right sole (line)
-    ((74, 126), (74, 118), (74, 112), (74, 109)),
-    ((74, 109), (72, 106), (68, 106), (66, 109)),   # U gap
-    ((66, 109), (66, 112), (66, 118), (66, 126)),
-    ((66, 126), (62, 126), (56, 126), (52, 126)),   # left sole (line)
-    ((52, 126), (49, 123), (48, 118), (48, 112)),
-    ((48, 112), (46, 111), (44, 109), (42, 106)),
-    ((42, 106), (36, 100), (37, 88), (44, 84)),
-    ((44, 84), (43, 78), (42, 70), (42, 56)),
-    ((42, 56), (42, 38), (53, 26), (70, 26)),
-]
-BODY_PTS = path_from(BODY)
+def sample_d(d, steps=22):
+    """解析 SVG path d（绝对+相对 M/L/H/V/C/Q/Z），返回 design-space 点列表。"""
+    toks = TOKEN_RE.findall(d)
+    i = 0
+    out = []
+    cx = cy = sx = sy = 0.0
+    cmd = None
+
+    def num():
+        nonlocal i
+        v = float(toks[i]); i += 1; return v
+
+    while i < len(toks):
+        if len(toks[i]) == 1 and toks[i].isalpha():
+            cmd = toks[i]; i += 1
+        rel = cmd.islower()
+        c = cmd.upper()
+        if c == "M":
+            x = num(); y = num()
+            cx = cx + x if rel else x
+            cy = cy + y if rel else y
+            out.append((cx, cy)); sx, sy = cx, cy
+            cmd = "l" if rel else "L"
+        elif c == "L":
+            x = num(); y = num()
+            cx = cx + x if rel else x
+            cy = cy + y if rel else y
+            out.append((cx, cy))
+        elif c == "H":
+            x = num(); cx = cx + x if rel else x; out.append((cx, cy))
+        elif c == "V":
+            y = num(); cy = cy + y if rel else y; out.append((cx, cy))
+        elif c == "C":
+            x1 = num(); y1 = num(); x2 = num(); y2 = num(); x = num(); y = num()
+            if rel:
+                x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy
+            out.extend(_cubic((cx, cy), (x1, y1), (x2, y2), (x, y), steps)[1:])
+            cx, cy = x, y
+        elif c == "Q":
+            x1 = num(); y1 = num(); x = num(); y = num()
+            if rel:
+                x1 += cx; y1 += cy; x += cx; y += cy
+            out.extend(_quad((cx, cy), (x1, y1), (x, y), steps)[1:])
+            cx, cy = x, y
+        elif c == "Z":
+            out.append((sx, sy)); cx, cy = sx, sy
+        else:
+            raise SystemExit(f"预览不支持的 SVG 命令: {c}")
+    return out
 
 
-def ear_segments(root, outer, tip, long):
-    rx, ry = root
-    ox, oy = outer
-    tx, ty = tip
-    m = 1 if rx < 70 else -1
-    sway = 4 if long else 2
-    return [
-        ((rx, ry), (rx - 10*m, ry - 4), (ox - sway*m, oy - 12), (ox, oy)),
-        ((ox, oy), (ox - 2*m, oy + 10), (ox + 6*m, ty + 4), (tx, ty)),
-        ((tx, ty), (tx + 7*m, ty), (tx + 9*m, ty - 10), (rx + 1*m, ry + 18)),
-        ((rx + 1*m, ry + 18), (rx + 2*m, ry + 8), (rx + 1*m, ry + 2), (rx, ry)),
-    ]
+def pts(pid):
+    """Scaled point list for a named SVG path."""
+    return [(P(x), P(y)) for x, y in sample_d(PATHS[pid])]
 
 
-def heart_segments():
-    return [
-        ((70, 103), (61, 95), (54, 89), (54, 82)),
-        ((54, 82), (54, 74), (62, 72), (70, 80)),
-        ((70, 80), (78, 72), (86, 74), (86, 82)),
-        ((86, 82), (86, 89), (79, 95), (70, 103)),
-    ]
+BODY_PTS = pts("body")
+EAR_PTS = {
+    False: (pts("ear_maltese_left"), pts("ear_maltese_right")),
+    True: (pts("ear_retriever_left"), pts("ear_retriever_right")),
+}
 
 
 def clipped(im, mask, draw_fn):
@@ -145,23 +198,18 @@ def draw_soles(d, light):
 def draw_tail(d, body, shade):
     d.ellipse(box(93, 99, 105, 111), fill=body)
     d.ellipse(box(94, 100, 105, 111), fill=shade)
-    # exposed half only; a full ring reads as a hollow handle
     d.arc(box(93, 99, 105, 111), -90, 90, fill=INK, width=OUT_W)
 
 
 def draw_ears(im, d, long, body, shade):
-    roots = ((46, 38), (94, 38)) if not long else ((46, 36), (94, 36))
-    outers = ((24, 54), (116, 54)) if not long else ((22, 60), (118, 60))
-    tips = ((34, 72), (106, 72)) if not long else ((36, 88), (104, 88))
-    for i in range(2):
-        pts = path_from(ear_segments(roots[i], outers[i], tips[i], long))
-        d.polygon(pts, fill=body)
-        d.line(pts + [pts[0]], fill=INK, width=OUT_W, joint="curve")
+    ears = EAR_PTS[long]
+    for poly in ears:
+        d.polygon(poly, fill=body)
+        d.line(poly + [poly[0]], fill=INK, width=OUT_W, joint="curve")
     # inner shading, clipped to each ear
     for i, (x0, y0, x1, y1) in enumerate(((32, 44, 42, 68), (98, 44, 108, 68))):
         m = Image.new("L", (W, W), 0)
-        pts = path_from(ear_segments(roots[i], outers[i], tips[i], long))
-        ImageDraw.Draw(m).polygon(pts, fill=255)
+        ImageDraw.Draw(m).polygon(ears[i], fill=255)
         clipped(im, m, lambda dd, b=(x0, y0, x1, y1): dd.ellipse(box(*b), fill=(*shade[:3], 95)))
 
 
@@ -171,43 +219,26 @@ def draw_face(d, happy=False, talking=False):
             d.arc(box(x-4.2, 52, x+4.2, 58.2), 200, 340, fill=INK, width=FACE_W)
         else:
             d.ellipse(box(x-2.4, 52.6, x+2.4, 57.4), fill=INK)
-    # nose
-    nose = path_from([
-        ((70, 58.2), (72.6, 58.2), (73.6, 59.8), (73.1, 61.4)),
-        ((73.1, 61.4), (72.6, 62.9), (71, 63.6), (70, 63.6)),
-        ((70, 63.6), (69, 63.6), (67.4, 62.9), (66.9, 61.4)),
-        ((66.9, 61.4), (66.4, 59.8), (67.4, 58.2), (70, 58.2)),
-    ])
-    d.polygon(nose, fill=INK)
+    d.polygon(pts("nose"), fill=INK)
     if talking:
         d.ellipse(box(66.5, 65, 73.5, 69), fill=INK)
     else:
-        left = path_from([((70, 63.6), (67.5, 67.4), (64.4, 68), (62.2, 65.2))])
-        right = path_from([((70, 63.6), (72.5, 67.4), (75.6, 68), (77.8, 65.2))])
-        d.line(left, fill=INK, width=FACE_W, joint="curve")
-        d.line(right, fill=INK, width=FACE_W, joint="curve")
+        d.line(pts("mouth_left"), fill=INK, width=FACE_W, joint="curve")
+        d.line(pts("mouth_right"), fill=INK, width=FACE_W, joint="curve")
 
 
 def draw_collar(d):
-    pts = [(P(48), P(77))]
-    for i in range(1, 25):
-        t = i / 24
-        x = (1-t)**2 * 48 + 2*(1-t)*t * 70 + t**2 * 92
-        y = (1-t)**2 * 77 + 2*(1-t)*t * 83 + t**2 * 77
-        pts.append((P(x), P(y)))
-    d.line(pts, fill=INK, width=round(7.6*K), joint="curve")
-    d.line(pts, fill=CORAL, width=round(6.2*K), joint="curve")
+    band = pts("collar")
+    d.line(band, fill=INK, width=round(7.6*K), joint="curve")
+    d.line(band, fill=CORAL, width=round(6.2*K), joint="curve")
 
 
 def draw_heart_hug(im, d, body):
-    for segs in (
-        [((46, 88), (47, 95), (52, 96), (56, 88))],
-        [((94, 88), (93, 95), (88, 96), (84, 88))],
-    ):
-        pts = path_from(segs)
-        d.line(pts, fill=INK, width=round(9.5*K), joint="curve")
-        d.line(pts, fill=body, width=round(6.2*K), joint="curve")
-    hp = path_from(heart_segments())
+    for pid in ("hug_left", "hug_right"):
+        arm = pts(pid)
+        d.line(arm, fill=INK, width=round(9.5*K), joint="curve")
+        d.line(arm, fill=body, width=round(6.2*K), joint="curve")
+    hp = pts("heart")
     d.polygon(hp, fill=HEART)
     m = Image.new("L", (W, W), 0)
     ImageDraw.Draw(m).polygon(hp, fill=255)
@@ -218,19 +249,14 @@ def draw_heart_hug(im, d, body):
 
 
 def draw_rose(d, body):
-    arm = path_from([((46, 88), (38, 84), (33, 78), (33, 70))])
+    arm = pts("rose_arm")
     d.line(arm, fill=INK, width=round(9.5*K), joint="curve")
     d.line(arm, fill=body, width=round(6.2*K), joint="curve")
-    stem = path_from([((33, 70), (29, 84), (29, 84), (34, 97))])
-    d.line(stem, fill=STEM, width=round(3.4*K), joint="curve")
-    for segs in (
-        [((31, 84), (19, 77), (21, 88), (31, 84))],
-        [((33, 90), (45, 83), (43, 95), (33, 90))],
-    ):
-        d.polygon(path_from(segs), fill=LEAF)
+    d.line(pts("rose_stem"), fill=STEM, width=round(3.4*K), joint="curve")
+    for pid in ("rose_leaf_left", "rose_leaf_right"):
+        d.polygon(pts(pid), fill=LEAF)
     d.ellipse(box(29, 69, 35, 73), fill=LEAF)
     d.ellipse(box(23, 53, 41, 71), fill=ROSE, outline=INK, width=round(2.6*K))
-    # one inward spiral reads as rolled rose petals, not a bullseye disc
     spiral_pts = []
     for i in range(61):
         t = i / 60
@@ -251,7 +277,6 @@ def panel(maltese, signature):
     draw_ears(im, d, long=not maltese, body=body, shade=shade)
 
     mask = body_mask()
-    # body fill + clipped soft-vinyl shading + outline
     fill_layer = Image.new("RGBA", (W, W), body)
     im.alpha_composite(Image.composite(fill_layer, Image.new("RGBA", (W, W), (0, 0, 0, 0)), mask))
     shade_layer, light_layer = gradient_layers(shade, light)
@@ -268,10 +293,7 @@ def panel(maltese, signature):
     if not maltese:
         draw_collar(d)
     if signature:
-        if maltese:
-            draw_heart_hug(im, d, body)
-        else:
-            draw_rose(d, body)
+        draw_heart_hug(im, d, body) if maltese else draw_rose(d, body)
     draw_face(d, happy=signature)
     return im
 
@@ -282,7 +304,6 @@ for idx, (maltese, signature) in enumerate(
 ):
     out.alpha_composite(panel(maltese, signature), ((idx % 2) * W, (idx // 2) * W))
 
-# Labels
 label = ImageDraw.Draw(out)
 for idx, text in enumerate(("XiaoBai / idle", "XiaoJinMao / idle",
                            "XiaoBai / heart hug", "XiaoJinMao / rose")):
@@ -290,4 +311,4 @@ for idx, text in enumerate(("XiaoBai / idle", "XiaoJinMao / idle",
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 out.convert("RGB").save(OUT)
-print("saved:", OUT)
+print("saved:", OUT, "| geometry from:", SVG.relative_to(ROOT))

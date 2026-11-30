@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Single geometry source of truth for both puppies (v1.2 three-view rig).
+  Design space: 140 x 140, ground line y=126. Mirrored from PuppyRig.kt
+  pivots and the three-view concept sheet. The Android app parses these
+  <path d="..."> strings into android.graphics.Path at runtime; the visual
+  QA script tools/preview_rig.py renders the SAME file so preview == app.
+  Dynamic primitives (eyes, soles, tail sphere, bowl, FX spirals) stay in
+  code because they are driven by animation state, not static silhouette.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140">
+  <path id="body" d="M70 26 C87 26 98 38 98 56 C98 70 97 78 96 84 C103 88 104 100 98 106 C96 109 94 111 92 112 C92 118 91 123 88 126 L74 126 C74 118 74 112 74 109 C72 106 68 106 66 109 C66 112 66 118 66 126 L52 126 C49 123 48 118 48 112 C46 111 44 109 42 106 C36 100 37 88 44 84 C43 78 42 70 42 56 C42 38 53 26 70 26 Z"><!-- one continuous soft-vinyl shell: head + body + two short legs + U notch --></path>
+  <path id="ear_maltese_left" d="M46 38 C36 34 22 42 24 54 C22 64 30 76 34 72 C41 72 43 62 47 56 C48 46 47 40 46 38 Z"><!-- Maltese short round drop ear (left) --></path>
+  <path id="ear_maltese_right" d="M94 38 C104 34 118 42 116 54 C118 64 110 76 106 72 C99 72 97 62 93 56 C92 46 93 40 94 38 Z"><!-- Maltese short round drop ear (right) --></path>
+  <path id="ear_retriever_left" d="M46 36 C36 32 18 48 22 60 C20 70 28 92 36 88 C43 88 45 78 47 54 C48 44 47 38 46 36 Z"><!-- Retriever long drop ear (left) --></path>
+  <path id="ear_retriever_right" d="M94 36 C104 32 122 48 118 60 C120 70 112 92 104 88 C97 88 95 78 93 54 C92 44 93 38 94 36 Z"><!-- Retriever long drop ear (right) --></path>
+  <path id="nose" d="M70 58.2 C72.6 58.2 73.6 59.8 73.1 61.4 C72.6 62.9 71 63.6 70 63.6 C69 63.6 67.4 62.9 66.9 61.4 C66.4 59.8 67.4 58.2 70 58.2 Z"><!-- rounded black nose --></path>
+  <path id="mouth_left" d="M70 63.6 C67.5 67.4 64.4 68 62.2 65.2"><!-- W smile, left half --></path>
+  <path id="mouth_right" d="M70 63.6 C72.5 67.4 75.6 68 77.8 65.2"><!-- W smile, right half --></path>
+  <path id="collar" d="M48 77 Q70 83 92 77"><!-- coral collar band (Retriever only) --></path>
+  <path id="heart" d="M70 103 C61 95 54 89 54 82 C54 74 62 72 70 80 C78 72 86 74 86 82 C86 89 79 95 70 103 Z"><!-- big coral heart (Maltese signature) --></path>
+  <path id="hug_left" d="M46 88 C47 95 52 96 56 88"><!-- left paw arm cradling the heart --></path>
+  <path id="hug_right" d="M94 88 C93 95 88 96 84 88"><!-- right paw arm cradling the heart --></path>
+  <path id="rose_arm" d="M46 88 C38 84 33 78 33 70"><!-- raised arm holding the rose --></path>
+  <path id="rose_stem" d="M33 70 Q29 84 34 97"><!-- rose stem --></path>
+  <path id="rose_leaf_left" d="M31 84 Q19 77 21 88 Q25 91 31 84"><!-- rose leaf, left --></path>
+  <path id="rose_leaf_right" d="M33 90 Q45 83 43 95 Q39 97 33 90"><!-- rose leaf, right --></path>
+</svg>
