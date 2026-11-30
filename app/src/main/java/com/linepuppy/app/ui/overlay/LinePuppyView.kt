@@ -28,11 +28,12 @@ import kotlin.random.Random
 /**
  * The animation driver for the two-breed Canvas pet.
  *
- * v1.2: all character geometry was moved into [PuppyRigRenderer] so the
- * three-view redesign has exactly one source of truth (model/PuppyRig.kt).
- * This class now owns only the 9-state animation ticker, whole-body
- * transforms, the particle pool and the frame loop. onDraw stays
- * allocation-free: every Paint / Path / RectF and array is preallocated.
+ * v1.3.2: the visual layer is now [PuppyBitmapRenderer], which draws the
+ * user's original reference art as a transparent PNG with zero shape changes.
+ * This class still owns ONLY the 9-state animation ticker, whole-body
+ * transforms, particle pool and frame loop — none of that logic changed.
+ * onDraw stays allocation-free: every Paint / Path / RectF and array is
+ * preallocated.
  *
  * The View is 140dp square; the dog is drawn in a 140-unit design space with
  * its ground line at y=126. The top ~34 units are reserved for raised props,
@@ -78,8 +79,9 @@ class LinePuppyView(
     private var lastFrameMs = 0L
     private var timeSec = 0f
     private var unit = 1f
-    // Geometry comes from assets/svg/puppy_rig.svg; animation ticker unchanged.
-    private val rigRenderer = PuppyRigRenderer(SvgPathLoader(context))
+    // Artwork comes straight from the original reference PNGs (cut out to
+    // transparent); the animation ticker below is unchanged.
+    private val rigRenderer = PuppyBitmapRenderer(context)
 
     private val random = Random.Default
     private val overshoot = OvershootInterpolator()

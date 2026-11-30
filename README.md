@@ -9,15 +9,15 @@
 - 语言 / 架构：Kotlin · Coroutines · Flow · MVVM
 - 主界面：Jetpack Compose（Material 3）
 - 悬浮窗：原生 `WindowManager` + `ForegroundService`（适配 Android 14+ `specialUse`）
-- 动画：纯 `Canvas` 绘制，**轮廓几何由 SVG 真源提供**（`assets/svg/puppy_rig.svg`），运行时解析为 `Path`；动画相位仍全程序化，零第三方图形库
+- 动画：纯 `Canvas` 绘制，**形象直接使用原图抠出的透明底 PNG**（`assets/img/puppy_*.png`），逐像素不加改动；动画相位仍全程序化，零第三方图形库
 - 依赖：OkHttp（SSE 流式）、DataStore Preferences
 
-![v1.3.1 双角色](docs/preview-rig.png)
+![v1.3.2 双角色](docs/preview-rig.png)
 
-> 上图为手绘涂鸦风的小白（举黄花）与小金毛（戴粉项圈、举双粉心），由
-> `tools/preview_rig.py` 直接读取 App 使用的同一份 SVG 真源渲染。造型依据
-> 用户提供的两张手绘贴纸参考图，在 2D Canvas 中重绘；
-> 完整比例、色板与骨骼见 [docs/RIG_SPEC.md](docs/RIG_SPEC.md)。
+> 形象即用户提供的两张原始手绘贴纸图，仅抠掉灰白棋盘格背景后直接在
+> Canvas 上绘制，**造型零改动**。动画（呼吸 / 9 态变换 / 粒子 / 拖拽 /
+> 翻转 / 变身）仍由 `LinePuppyView` 原有引擎驱动。骨骼与比例参考
+> [docs/RIG_SPEC.md](docs/RIG_SPEC.md)。
 
 ## 功能
 
@@ -87,6 +87,22 @@
 色板同步更新：小金毛 `#E8C89A`、粉项圈 `#E86E7A`、粉心 `#F4A9AE`、
 黄花 `#F2D65C`、红舌 `#C84B4B`。图标（含单色主题图标）、角色标语、
 `RIG_SPEC` 与全部单测断言一并同步；动画引擎仍零改动。
+
+### v1.3.2 原图抠图直用（当前版本）
+
+放弃 SVG 描摹，改为**直接使用用户原始参考图，形象逐像素不改动**：
+
+| 环节 | 实现 |
+| --- | --- |
+| 原图 | `tools/raw/` 保留用户上传的两张 282×282 手绘贴纸图 |
+| 抠图 | 墨线闭运算围成屏障 → 从边缘灌掉灰白棋盘格背景，白色身体完整保留 |
+| 成品 | `assets/img/puppy_maltese.png`、`assets/img/puppy_retriever.png`（透明底） |
+| 渲染 | `PuppyBitmapRenderer` 把原图等比缩放贴到 140 设计空间底部；`draw()` 签名与旧版一致 |
+| 动画 | `LinePuppyView` 的 tick / 9 态变换 / 粒子 / 拖拽 / 翻转 / 变身**一行未改** |
+
+> 原图自带表情、项圈、黄花、粉心、红舌，因此渲染层不再叠加任何程序化五官，
+> 避免改变形象；只有 EAT 状态的饭碗作为场景道具保留。SVG 真源与解析代码
+> 作为历史实现保留，不再参与绘制。
 
 ### 对话
 
