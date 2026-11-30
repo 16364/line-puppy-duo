@@ -75,6 +75,7 @@ class LinePuppyView(
     private var lastFrameMs = 0L
     private var timeSec = 0f
     private var unit = 1f
+    private val rigRenderer = PuppyRigRenderer()
 
     private val random = Random.Default
     private val overshoot = OvershootInterpolator()
@@ -93,12 +94,6 @@ class LinePuppyView(
         strokeWidth = 2.6f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-    }
-    private val browStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = 2.1f
-        strokeCap = Paint.Cap.ROUND
     }
     private val thinInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = INK
@@ -154,12 +149,6 @@ class LinePuppyView(
         strokeWidth = 4.2f
         strokeCap = Paint.Cap.ROUND
     }
-    private val collarOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = INK
-        style = Paint.Style.STROKE
-        strokeWidth = 6.2f
-        strokeCap = Paint.Cap.ROUND
-    }
     private val tagFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFD166.toInt()
         style = Paint.Style.FILL
@@ -187,9 +176,11 @@ class LinePuppyView(
     }
 
     // ---- Reused geometry ----
-    private val malteseHeadPath = Path()
-    private val malteseBodyPath = Path()
+    private val malteseSilhouettePath = Path()
     private val malteseTailPath = Path()
+    private val goldenHeadPath = Path()
+    private val goldenBodyPath = Path()
+    private val goldenSilhouettePath = Path()
     private val heartPath = Path()
     private val starPath = Path()
     private val spiralPath = Path()
@@ -243,12 +234,26 @@ class LinePuppyView(
 
     init {
         contentDescription = "线条小狗；拖动可移动"
-        buildCloud(malteseHeadPath, 70f, 59f, 28.5f, 24.5f, bumps = 10, amplitude = .045f)
-        buildCloud(malteseBodyPath, 70f, 100f, 26.5f, 22.5f, bumps = 9, amplitude = .040f)
-        buildCloud(malteseTailPath, 97f, 96f, 8.5f, 7.5f, bumps = 7, amplitude = .10f)
+        // One continuous head+body silhouette, like the sticker reference.
+        // Head and body are unioned before outlining so there is no neck seam.
+        // One tall cloud blob: head and body are the same silhouette, which
+        // matches the reference stickers much better than two joined lobes.
+        buildCloud(malteseSilhouettePath, 70f, 80f, 32f, 43f, bumps = 9, amplitude = .030f)
+        // Two small oval ear bumps are unioned into the cloud silhouette, so
+        // they read as fluffy ears instead of separate outline "handles".
+        val leftEar = Path().apply { addOval(38f, 45f, 50f, 67f, Path.Direction.CW) }
+        val rightEar = Path().apply { addOval(90f, 45f, 102f, 67f, Path.Direction.CW) }
+        malteseSilhouettePath.op(leftEar, Path.Op.UNION)
+        malteseSilhouettePath.op(rightEar, Path.Op.UNION)
+        buildCloud(malteseTailPath, 98f, 101f, 8f, 7f, bumps = 6, amplitude = .08f)
 
-        goldenHeadRect.set(41f, 33f, 99f, 85f)
-        goldenBodyRect.set(41f, 78f, 99f, 124f)
+        goldenHeadRect.set(39f, 35f, 101f, 89f)
+        goldenBodyRect.set(39f, 65f, 101f, 123f)
+        goldenHeadPath.reset()
+        goldenHeadPath.addOval(goldenHeadRect, Path.Direction.CW)
+        goldenBodyPath.reset()
+        goldenBodyPath.addOval(goldenBodyRect, Path.Direction.CW)
+        goldenSilhouettePath.op(goldenHeadPath, goldenBodyPath, Path.Op.UNION)
 
         buildHeartPath(heartPath)
         buildStarPath(starPath)
@@ -628,8 +633,15 @@ class LinePuppyView(
         if (facingLeft) {
             canvas.scale(-1f, 1f, 70f, 70f)
         }
-        drawDog(canvas)
-        drawProps(canvas)
+        rigRenderer.draw(
+            canvas = canvas,
+            character = currentCharacter,
+            state = state,
+            timeSec = timeSec,
+            earSpring = earSpring,
+            tailAngle = tailAngle,
+            blink = blinkStartMs >= 0L,
+        )
         canvas.restore()
 
         drawParticles(canvas)
@@ -637,7 +649,7 @@ class LinePuppyView(
     }
 
     private fun drawShadow(canvas: Canvas) {
-        shadowRect.set(42f, GROUND_Y - 2.5f, 98f, GROUND_Y + 4f)
+        shadowRect.set(40f, GROUND_Y - 2.5f, 100f, GROUND_Y + 4f)
         shadowPaint.alpha = if (state == PuppyState.DRAGGED) 26 else 34
         canvas.drawOval(shadowRect, shadowPaint)
     }
@@ -646,8 +658,14 @@ class LinePuppyView(
         canvas.scale(currentCharacter.visualScale, currentCharacter.visualScale, 70f, GROUND_Y)
         when (state) {
             PuppyState.SLEEP -> {
-                canvas.scale(1f, .86f, 70f, GROUND_Y)
-                canvas.translate(0f, 5f)
+                canvas.scale(1f, .84f, 70f, GROUND_Y)
+                canvas.translate(0f, 6f)
+            }
+            PuppyState.EAT -> {
+                // Whole chubby body bows toward the bowl; no separate head seam.
+                val dip = (sin(timeSec * 6f - 1.57f) + 1f) * 1.4f
+                canvas.rotate(7f, 70f, GROUND_Y)
+                canvas.translate(0f, dip)
             }
             PuppyState.DRAGGED -> {
                 canvas.translate(0f, (-5f + (dragVY * .12f).coerceIn(-4f, 4f)))
@@ -655,7 +673,7 @@ class LinePuppyView(
             }
             PuppyState.SIGNATURE -> {
                 if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
-                    canvas.rotate(-5f, 70f, GROUND_Y)
+                    canvas.rotate(-6f, 70f, GROUND_Y)
                     canvas.translate(0f, 1.5f)
                 } else {
                     canvas.translate(0f, -abs(sin(timeSec * 5f)) * 1.2f)
@@ -666,307 +684,6 @@ class LinePuppyView(
             PuppyState.TALKING -> canvas.translate(0f, sin(timeSec * 18f) * .5f)
             else -> Unit
         }
-    }
-
-    private fun drawDog(canvas: Canvas) {
-        // The raised arms and heart sit behind the head: the head hides the
-        // arm roots, leaving a clean "hands above head" silhouette.
-        if (state == PuppyState.SIGNATURE && currentCharacter == PuppyCharacter.MALTESE) {
-            drawHeartArms(canvas)
-        }
-        drawTail(canvas)
-        drawLegs(canvas)
-        drawBody(canvas)
-        drawHeadGroup(canvas)
-    }
-
-    private fun drawBody(canvas: Canvas) {
-        val fill = if (currentCharacter == PuppyCharacter.MALTESE) whiteFill else goldenFill
-        fill.color = currentCharacter.bodyColor.toInt()
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            canvas.drawPath(malteseBodyPath, fill)
-            canvas.drawPath(malteseBodyPath, ink)
-        } else {
-            canvas.drawOval(goldenBodyRect, fill)
-            canvas.drawOval(goldenBodyRect, ink)
-        }
-    }
-
-    private fun drawHeadGroup(canvas: Canvas) {
-        canvas.save()
-        when (state) {
-            PuppyState.EAT -> {
-                val dip = (sin(timeSec * 6f - 1.57f) + 1f) * 4.5f
-                canvas.translate(0f, dip)
-                canvas.rotate(8f, 70f, 60f)
-            }
-            PuppyState.SLEEP -> canvas.translate(0f, 7f)
-            PuppyState.TALKING -> canvas.translate(0f, sin(timeSec * 18f) * .6f)
-            PuppyState.DIZZY -> canvas.translate(sin(timeSec * 9f) * 2f, 0f)
-            PuppyState.SIGNATURE -> if (currentCharacter == PuppyCharacter.MALTESE) {
-                canvas.translate(0f, -1.5f)
-            }
-            else -> Unit
-        }
-        drawEars(canvas)
-        drawHead(canvas)
-        drawFace(canvas)
-        if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
-            drawCollar(canvas)
-        }
-        canvas.restore()
-    }
-
-    private fun drawHead(canvas: Canvas) {
-        val fill = if (currentCharacter == PuppyCharacter.MALTESE) whiteFill else goldenFill
-        fill.color = currentCharacter.bodyColor.toInt()
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            canvas.drawPath(malteseHeadPath, fill)
-            canvas.drawPath(malteseHeadPath, ink)
-        } else {
-            canvas.drawOval(goldenHeadRect, fill)
-            canvas.drawOval(goldenHeadRect, ink)
-        }
-    }
-
-    private fun drawEars(canvas: Canvas) {
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            drawEar(canvas, 44f, 48f, 7f, 12f, -(22f + earSpring * .35f))
-            drawEar(canvas, 96f, 48f, 7f, 12f, 22f + earSpring * .35f)
-        } else {
-            drawEar(canvas, 42f, 70f, 8.5f, 23f, 8f + earSpring)
-            drawEar(canvas, 98f, 70f, 8.5f, 23f, -8f - earSpring)
-        }
-    }
-
-    private fun drawEar(canvas: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, angle: Float) {
-        canvas.save()
-        canvas.rotate(angle, cx, cy)
-        earRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-        val fill = if (currentCharacter == PuppyCharacter.MALTESE) whiteFill else goldenFill
-        fill.color = currentCharacter.bodyColor.toInt()
-        canvas.drawOval(earRect, fill)
-        canvas.drawOval(earRect, ink)
-        canvas.restore()
-    }
-
-    private fun drawFace(canvas: Canvas) {
-        drawEyes(canvas)
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            drawBrows(canvas)
-        }
-        noseRect.set(67.5f, 61f, 72.5f, 65f)
-        canvas.drawOval(noseRect, eyeFill)
-        drawMouth(canvas)
-        blushFill.color = BLUSH
-        blushRect.set(48f, 62f, 56f, 66f)
-        canvas.drawOval(blushRect, blushFill)
-        blushRect.set(84f, 62f, 92f, 66f)
-        canvas.drawOval(blushRect, blushFill)
-    }
-
-    private fun drawEyes(canvas: Canvas) {
-        when {
-            state == PuppyState.DIZZY -> {
-                drawSpiralEye(canvas, 60f, 55f)
-                drawSpiralEye(canvas, 80f, 55f)
-            }
-            state == PuppyState.SLEEP -> {
-                canvas.drawLine(55f, 55f, 65f, 55f, eyeStroke)
-                canvas.drawLine(75f, 55f, 85f, 55f, eyeStroke)
-            }
-            state == PuppyState.HAPPY || state == PuppyState.SIGNATURE -> {
-                drawHappyEye(canvas, 60f, 55f)
-                drawHappyEye(canvas, 80f, 55f)
-            }
-            state == PuppyState.DRAGGED -> {
-                canvas.drawCircle(60f, 55f, 3.3f, eyeFill)
-                canvas.drawCircle(80f, 55f, 3.3f, eyeFill)
-            }
-            blinkStartMs >= 0L -> {
-                canvas.drawLine(56f, 55f, 64f, 55f, eyeStroke)
-                canvas.drawLine(76f, 55f, 84f, 55f, eyeStroke)
-            }
-            else -> {
-                canvas.drawCircle(60f, 55f, 2.6f, eyeFill)
-                canvas.drawCircle(80f, 55f, 2.6f, eyeFill)
-            }
-        }
-    }
-
-    private fun drawHappyEye(canvas: Canvas, cx: Float, cy: Float) {
-        eyeRect.set(cx - 5f, cy - 3f, cx + 5f, cy + 4f)
-        canvas.drawArc(eyeRect, 200f, 140f, false, eyeStroke)
-    }
-
-    private fun drawSpiralEye(canvas: Canvas, cx: Float, cy: Float) {
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(timeSec * 260f)
-        canvas.drawPath(spiralPath, thinInk)
-        canvas.restore()
-    }
-
-    private fun drawBrows(canvas: Canvas) {
-        val leftAngle: Float
-        val rightAngle: Float
-        when (state) {
-            PuppyState.DRAGGED -> {
-                leftAngle = -12f
-                rightAngle = 12f
-            }
-            PuppyState.SIGNATURE -> {
-                leftAngle = 8f
-                rightAngle = -8f
-            }
-            PuppyState.HAPPY -> {
-                leftAngle = 4f
-                rightAngle = -4f
-            }
-            else -> {
-                leftAngle = 0f
-                rightAngle = 0f
-            }
-        }
-        val lift = if (state == PuppyState.HAPPY || state == PuppyState.SIGNATURE) -1.5f else 0f
-        drawBrow(canvas, 56f, 45f + lift, leftAngle)
-        drawBrow(canvas, 84f, 45f + lift, rightAngle)
-    }
-
-    private fun drawBrow(canvas: Canvas, cx: Float, cy: Float, angle: Float) {
-        canvas.save()
-        canvas.rotate(angle, cx, cy)
-        canvas.drawLine(cx - 3.2f, cy, cx + 3.2f, cy, browStroke)
-        canvas.restore()
-    }
-
-    private fun drawMouth(canvas: Canvas) {
-        when (state) {
-            PuppyState.TALKING -> {
-                val open = 1.2f + 3.2f * ((sin(timeSec * 12f) + 1f) * .5f)
-                mouthRect.set(66f, 66f, 74f, 66f + open)
-                canvas.drawOval(mouthRect, eyeFill)
-                tempRect.set(67.5f, 66f + open * .42f, 72.5f, 66f + open)
-                canvas.drawOval(tempRect, tongueFill)
-            }
-            PuppyState.SLEEP -> canvas.drawLine(66f, 68f, 74f, 68f, browStroke)
-            PuppyState.SIGNATURE -> {
-                mouthRect.set(63f, 63f, 77f, 71f)
-                canvas.drawArc(mouthRect, 20f, 140f, false, eyeStroke)
-                if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
-                    tempRect.set(67f, 68f, 73f, 72f)
-                    canvas.drawOval(tempRect, tongueFill)
-                }
-            }
-            else -> {
-                mouthRect.set(64f, 63f, 76f, 70f)
-                canvas.drawArc(mouthRect, 20f, 140f, false, eyeStroke)
-            }
-        }
-    }
-
-    private fun drawCollar(canvas: Canvas) {
-        collarRect.set(54f, 78f, 86f, 94f)
-        canvas.drawArc(collarRect, 25f, 130f, false, collarOutline)
-        canvas.drawArc(collarRect, 25f, 130f, false, collarFill)
-        tagRect.set(67f, 86f, 73f, 92f)
-        canvas.drawOval(tagRect, tagFill)
-        canvas.drawOval(tagRect, thinInk)
-    }
-
-    private fun drawTail(canvas: Canvas) {
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            canvas.save()
-            canvas.rotate(tailAngle, 91f, 100f)
-            whiteFill.color = MALTESE_BODY
-            canvas.drawPath(malteseTailPath, whiteFill)
-            canvas.drawPath(malteseTailPath, ink)
-            canvas.restore()
-        } else {
-            canvas.save()
-            canvas.rotate(-20f + tailAngle, 91f, 100f)
-            tempRect.set(90f, 92f, 106f, 104f)
-            goldenFill.color = GOLDEN_BODY
-            canvas.drawOval(tempRect, goldenFill)
-            canvas.drawOval(tempRect, ink)
-            canvas.restore()
-        }
-    }
-
-    private fun drawLegs(canvas: Canvas) {
-        for (i in 0 until 4) {
-            val x = 70f + LEG_OFFSETS[i]
-            var footX = x
-            var bottom = GROUND_Y
-            when (state) {
-                PuppyState.WALK -> {
-                    val phase = sin(timeSec * 8f + if (i % 2 == 0) 0f else PI.toFloat())
-                    if (phase > 0f) bottom -= phase * 3.5f
-                    footX += phase * 1.5f
-                }
-                PuppyState.DRAGGED -> {
-                    bottom = 132f + sin(timeSec * 10f + i) * 2.5f
-                    footX += if (x < 70f) -2.5f else 2.5f
-                }
-                PuppyState.SLEEP -> bottom = 124f
-                else -> Unit
-            }
-            canvas.drawLine(x, 108f, footX, bottom, ink)
-        }
-    }
-
-    private fun drawProps(canvas: Canvas) {
-        if (state != PuppyState.EAT) return
-        bowlRect.set(54f, 118f, 86f, 127f)
-        bowlFill.color = 0xFFF3EFE4.toInt()
-        canvas.drawOval(bowlRect, bowlFill)
-        canvas.drawOval(bowlRect, ink)
-        foodRect.set(59f, 116f, 81f, 121f)
-        foodFill.color = 0xFFD9A441.toInt()
-        canvas.drawOval(foodRect, foodFill)
-
-        // A small bone lies beside the bowl.
-        canvas.save()
-        canvas.translate(94f, 120f)
-        canvas.rotate(-18f)
-        boneRect.set(-6f, -2.2f, 6f, 2.2f)
-        canvas.drawRoundRect(boneRect, 2.2f, 2.2f, whiteFill)
-        canvas.drawRoundRect(boneRect, 2.2f, 2.2f, ink)
-        canvas.drawCircle(-6f, -2f, 2.2f, whiteFill)
-        canvas.drawCircle(-6f, -2f, 2.2f, ink)
-        canvas.drawCircle(-6f, 2f, 2.2f, whiteFill)
-        canvas.drawCircle(-6f, 2f, 2.2f, ink)
-        canvas.drawCircle(6f, -2f, 2.2f, whiteFill)
-        canvas.drawCircle(6f, -2f, 2.2f, ink)
-        canvas.drawCircle(6f, 2f, 2.2f, whiteFill)
-        canvas.drawCircle(6f, 2f, 2.2f, ink)
-        canvas.restore()
-    }
-
-    private fun drawHeartArms(canvas: Canvas) {
-        canvas.save()
-        canvas.drawPath(armLeftPath, armOutline)
-        canvas.drawPath(armRightPath, armOutline)
-        whiteStroke.strokeWidth = 2.2f
-        canvas.drawPath(armLeftPath, whiteStroke)
-        canvas.drawPath(armRightPath, whiteStroke)
-
-        canvas.drawCircle(66f, 27f, 3.2f, whiteFill)
-        canvas.drawCircle(66f, 27f, 3.2f, ink)
-        canvas.drawCircle(74f, 27f, 3.2f, whiteFill)
-        canvas.drawCircle(74f, 27f, 3.2f, ink)
-
-        canvas.save()
-        canvas.translate(70f, 21f)
-        canvas.scale(1.35f, 1.35f)
-        heartFill.color = currentCharacter.signatureColor.toInt()
-        heartFill.alpha = 255
-        canvas.drawPath(heartPath, heartFill)
-        thinInk.strokeWidth = 1.4f
-        canvas.drawPath(heartPath, thinInk)
-        thinInk.strokeWidth = 1.8f
-        canvas.restore()
-        canvas.restore()
     }
 
     private fun drawParticles(canvas: Canvas) {
@@ -1105,7 +822,7 @@ class LinePuppyView(
         val GOLDEN_BODY = 0xFFDEB682.toInt()
         val BLUSH = 0x99FFB6C1.toInt()
 
-        val LEG_OFFSETS = floatArrayOf(-18f, -6f, 6f, 18f)
+        val LEG_OFFSETS = floatArrayOf(-17f, -5.5f, 5.5f, 17f)
         val TWO_PI = PI.toFloat() * 2f
     }
 }

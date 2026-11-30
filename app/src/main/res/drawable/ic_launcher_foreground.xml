@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two character heads, matching the rig proportions and sticker palette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- ===== Golden retriever ===== -->
+    <!-- Long left ear (9 o'clock) -->
+    <path
+        android:fillColor="#DEB682"
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,44 C24,48 19,62 19,72 C19,79 22,84 27,84 C32,84 34,78 34,72 C34,63 34,52 31,44 Z" />
+    <!-- Long right ear (3 o'clock) -->
+    <path
+        android:fillColor="#DEB682"
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M53,44 C60,48 65,62 65,72 C65,79 62,84 57,84 C52,84 50,78 50,72 C50,63 50,52 53,44 Z" />
+    <!-- Head -->
+    <path
+        android:fillColor="#DEB682"
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42,35 a22,23 0 1,0 0,46 a22,23 0 1,0 0,-46 Z" />
+    <!-- Coral collar with dark edge -->
+    <path
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M28,73 L56,73" />
+    <path
+        android:strokeColor="#E57373"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:pathData="M28,73 L56,73" />
+    <!-- Face -->
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M34,54 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M50,54 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M42,60 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+    <path
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M38,64 Q42,68 46,64" />
+    <path
+        android:fillColor="#FFB6C1"
+        android:pathData="M30,62 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#FFB6C1"
+        android:pathData="M54,62 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+
+    <!-- ===== Maltese ===== -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M74,30 C70,26 65,27 65,32 C60,33 58,38 60,42 C56,44 55,50 59,54 C55,57 56,64 61,67 C62,72 68,77 74,77 C80,77 86,72 87,67 C92,64 93,57 89,54 C93,50 92,44 88,42 C90,38 88,33 83,32 C83,27 78,26 74,30 Z" />
+    <!-- Face -->
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M67,53 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M81,53 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path
+        android:fillColor="#1E1E1E"
+        android:pathData="M74,59 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+    <path
+        android:strokeColor="#1E1E1E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M70,63 Q74,67 78,63" />
+    <path
+        android:fillColor="#FFB6C1"
+        android:pathData="M62,61 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#FFB6C1"
+        android:pathData="M86,61 m-3.2,0 a3.2,1.9 0 1,0 6.4,0 a3.2,1.9 0 1,0 -6.4,0" />
+</vector>

@@ -30,3 +30,10 @@ Thumbs.db
 
 # Kotlin/IDE caches
 .kotlin/
+
+# Generated icon QA outputs
+build_icon.svg
+/icon-*.png
+
+# Release binaries live in GitHub Releases, not in git
+/docs/releases/
