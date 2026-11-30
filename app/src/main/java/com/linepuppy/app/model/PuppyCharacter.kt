@@ -17,20 +17,20 @@ enum class PuppyCharacter(
     val signatureColor: Long,
     val visualScale: Float,
 ) {
-    // v1.2 palette mirrors PuppyPalette: pure white / cream gold, and the
-    // signature colour now matches the prop each dog holds (heart / rose).
+    // v1.3.1 hand-drawn sticker palette mirrors PuppyPalette: pure white /
+    // cream-beige, signature colour matches the prop each dog holds (flower / heart).
     MALTESE(
         labelRes = R.string.character_maltese,
         taglineRes = R.string.character_maltese_tagline,
         bodyColor = 0xFFFFFFFF,
-        signatureColor = 0xFFE8563F,
+        signatureColor = 0xFFF2D65C,
         visualScale = 1.0f,
     ),
     GOLDEN_RETRIEVER(
         labelRes = R.string.character_golden_retriever,
         taglineRes = R.string.character_golden_retriever_tagline,
-        bodyColor = 0xFFE5C298,
-        signatureColor = 0xFFF2A6A6,
+        bodyColor = 0xFFE8C89A,
+        signatureColor = 0xFFF4A9AE,
         visualScale = 1.06f,
     );
 

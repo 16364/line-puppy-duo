@@ -28,13 +28,13 @@ class SvgPathParserTest {
     }
 
     @Test
-    fun `SVG 真源包含全部 16 条形象轮廓`() {
+    fun `SVG 真源包含全部 19 条形象轮廓`() {
         val svg = svgFile().readText(Charsets.UTF_8)
         val ids = SvgPathLoader.PATH_TAG.findAll(svg).map { it.groupValues[1] }.toSet()
         SvgPathLoader.REQUIRED_IDS.forEach { id ->
             assertTrue("SVG 缺少轮廓: $id", ids.contains(id))
         }
-        assertEquals(16, SvgPathLoader.REQUIRED_IDS.size)
+        assertEquals(19, SvgPathLoader.REQUIRED_IDS.size)
     }
 
     @Test

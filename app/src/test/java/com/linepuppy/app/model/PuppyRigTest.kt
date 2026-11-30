@@ -3,33 +3,33 @@ package com.linepuppy.app.model
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Guards the v1.2 three-view transcription so a colour or proportion
- *  change cannot silently drift from docs/RIG_SPEC.md. */
+/** Guards the v1.3.1 hand-drawn sticker palette so a colour cannot silently
+ *  drift from docs/RIG_SPEC.md. */
 class PuppyRigTest {
 
     @Test
-    fun `palette matches the concept sheet`() {
+    fun `palette matches the hand-drawn sticker references`() {
         assertEquals(0xFFFFFFFF.toInt(), PuppyPalette.MALTESE)
-        assertEquals(0xFFE5C298.toInt(), PuppyPalette.RETRIEVER)
-        assertEquals(0xFFE85D5D.toInt(), PuppyPalette.COLLAR)
-        assertEquals(0xFFE8563F.toInt(), PuppyPalette.HEART)
-        assertEquals(0xFFF2A6A6.toInt(), PuppyPalette.ROSE)
+        assertEquals(0xFFE8C89A.toInt(), PuppyPalette.RETRIEVER)
+        assertEquals(0xFFE86E7A.toInt(), PuppyPalette.COLLAR)
+        assertEquals(0xFFF4A9AE.toInt(), PuppyPalette.HEART)
+        assertEquals(0xFFF2D65C.toInt(), PuppyPalette.FLOWER)
+        assertEquals(0xFFC84B4B.toInt(), PuppyPalette.TONGUE)
     }
 
     @Test
-    fun `two short legs and a ball tail`() {
-        assertEquals(16f, PuppyProportions.LEG_WIDTH, 0f)
-        assertEquals(6f, PuppyProportions.TAIL_RADIUS, 0f)
+    fun `shared bone rig keeps its design-space pivots`() {
         assertEquals(56f, PuppyProportions.HEAD_WIDTH, 0f)
         assertEquals(126f, PuppyProportions.GROUND_Y, 0f)
+        assertEquals(70f, PuppyProportions.HEAD_CENTER_X, 0f)
     }
 
     @Test
     fun `character colours follow the shared palette`() {
         assertEquals(PuppyPalette.MALTESE, PuppyCharacter.MALTESE.bodyColor.toInt())
         assertEquals(PuppyPalette.RETRIEVER, PuppyCharacter.GOLDEN_RETRIEVER.bodyColor.toInt())
-        assertEquals(PuppyPalette.HEART, PuppyCharacter.MALTESE.signatureColor.toInt())
-        assertEquals(PuppyPalette.ROSE, PuppyCharacter.GOLDEN_RETRIEVER.signatureColor.toInt())
+        assertEquals(PuppyPalette.FLOWER, PuppyCharacter.MALTESE.signatureColor.toInt())
+        assertEquals(PuppyPalette.HEART, PuppyCharacter.GOLDEN_RETRIEVER.signatureColor.toInt())
     }
 
     @Test

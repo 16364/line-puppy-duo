@@ -99,26 +99,29 @@ object PuppyProportions {
 }
 
 /**
- * Palette from the concept sheet: pure white Maltese, cream-gold Retriever,
- * coral collar, coral-red heart, dusty-pink rose. Unlit soft-vinyl shading:
- * a darker inner band plus a soft toe highlight, no specular or metal.
+ * Palette from the v1.3.1 hand-drawn sticker references: pure white Maltese,
+ * cream-beige Retriever (#E8C89A), coral-pink collar, pink hearts, yellow
+ * five-petal flower, red tongue. Flat fill with an open ink outline - there is
+ * no soft-vinyl gradient any more (the doodle reference is unlit flat colour).
  */
 object PuppyPalette {
     val OUTLINE = 0xFF1E1E1E.toInt()
     val MALTESE = 0xFFFFFFFF.toInt()
-    val MALTESE_SHADE = 0xFFE7EAF0.toInt()
+    val MALTESE_SHADE = 0xFFF1F1F1.toInt()
     val MALTESE_LIGHT = 0xFFFFFFFF.toInt()
-    val RETRIEVER = 0xFFE5C298.toInt()
-    val RETRIEVER_SHADE = 0xFFC9A779.toInt()
-    val RETRIEVER_LIGHT = 0xFFF5DFC3.toInt()
-    val COLLAR = 0xFFE85D5D.toInt()
-    val HEART = 0xFFE8563F.toInt()
-    val HEART_SHADE = 0xFFC9402C.toInt()
-    val ROSE = 0xFFF2A6A6.toInt()
-    val ROSE_SHADE = 0xFFD98181.toInt()
-    val STEM = 0xFF6E9E5E.toInt()
-    val LEAF = 0xFF7CB36A.toInt()
-    val TONGUE = 0xFFF2A6A6.toInt()
+    val RETRIEVER = 0xFFE8C89A.toInt()
+    val RETRIEVER_SHADE = 0xFFD9B57F.toInt()
+    val RETRIEVER_LIGHT = 0xFFF2DCB4.toInt()
+    val COLLAR = 0xFFE86E7A.toInt()
+    val HEART = 0xFFF4A9AE.toInt()
+    val HEART_SHADE = 0xFFE78A92.toInt()
+    val ROSE = 0xFFF4A9AE.toInt()      // alias kept for API compatibility
+    val ROSE_SHADE = 0xFFE78A92.toInt()
+    val STEM = 0xFF6FA85F.toInt()
+    val LEAF = 0xFF7DBE72.toInt()
+    val TONGUE = 0xFFC84B4B.toInt()
+    val FLOWER = 0xFFF2D65C.toInt()
+    val FLOWER_CENTER = 0xFFE0A93A.toInt()
 }
 
 enum class EyeState { DOT, HAPPY, SURPRISED, SLEEP, DIZZY }
