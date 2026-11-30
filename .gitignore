@@ -4,6 +4,9 @@ build/
 app/build/
 local.properties
 
+# CI build output
+dist/
+
 # Android Studio / IntelliJ
 .idea/
 *.iml
