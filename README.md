@@ -1,54 +1,127 @@
 # 线条小狗 · 双角色版（Maltese & Retriever）
 
-Kotlin + Jetpack Compose + WindowManager 桌面宠物，完整版 `1.0.1`。
+一款原生 Android 桌面宠物：马尔济斯与小金毛常驻桌面，支持 9 种动作、随身变身，以及接入任意 OpenAI 兼容大模型来聊天。
+
+- 语言 / 架构：Kotlin · Coroutines · Flow · MVVM
+- 主界面：Jetpack Compose（Material 3）
+- 悬浮窗：原生 `WindowManager` + `ForegroundService`（适配 Android 14+ `specialUse`）
+- 动画：纯 `Canvas` 程序化矢量绘制，零外部素材依赖
+- 依赖：OkHttp（SSE 流式）、DataStore Preferences
+
+![双角色](docs/preview-characters.png)
 
 ## 功能
 
 ### 桌宠
-- 140dp 纯 Canvas 双角色：云朵马尔济斯、红项圈长垂耳小金毛
-- 9 态动画、呼吸/眨眼/耳朵弹簧、爱心/音符/Zzz/星光粒子
-- 360ms Poof 变身 + 招牌动作
-- 自主 IDLE/WALK/SLEEP，深夜睡眠权重 70%
-- 单击本地互动、双击聊天、2 秒 5 连击晕乎乎、长按环形菜单、拖拽吸附
+
+| 动作 | 触发 |
+| --- | --- |
+| 单击 | 本地卖萌 / 招牌动作 + 角色专属短句 |
+| 双击 | 弹出悬浮聊天输入框 |
+| 2 秒内 5 连击 | 晕乎乎 3 秒 |
+| 长按 | 环形菜单：聊天 / 切换伙伴 / 喂食 / 摸摸头 / 睡觉 |
+| 拖拽超过 10dp | 悬空晃腿，松手吸附屏幕边缘 |
+| 空闲 30 秒 | 自主待机 / 漫步 / 睡觉（深夜更容易睡） |
+
+- 9 态动画：待机、漫步、开心、进食、睡觉、被拎起、说话、晕乎乎、招牌动作
+- 360ms 云朵烟雾变身 + 弹性登场
+- 电量 < 20%、连续亮屏 45 分钟主动气泡
 
 ### 对话
-- OpenAI 兼容 SSE，自动补 `/chat/completions`
-- 首部标签缓冲（最多 16 字符），支持 `[HAPPY]` 等 6 种动画标签
-- 双角色独立人设与最近 6 轮上下文
-- 拟人化网络/API 报错
-- 手绘自适应气泡：上下翻转、左右钳制、跟随移动、打字机、5 秒淡出
-- 焦点安全的悬浮输入框
-- 电量 <20% 与连续亮屏 45 分钟主动气泡
+
+- OpenAI 兼容 `POST {baseUrl}/chat/completions`，`stream: true`
+- 自动补全常见服务的 `/v1` 路径
+- 流式首部标签缓冲：`[HAPPY] [TALKING] [EAT] [SLEEP] [DIZZY] [SIGNATURE]`，标签被拆分也能正确识别
+- 双角色独立 System Prompt + 设备时间 / 电量注入 + 最近 6 轮上下文
+- 手绘风气泡：上下自动翻转、左右边界钳制、随宠移动、打字机、5 秒淡出
+- 焦点安全：桌宠窗口常驻 `FLAG_NOT_FOCUSABLE`，输入框单独窗口，关闭即释放焦点
 
 ### 控制面板
-- 顶部状态卡片 + 一键开关 + 权限徽章
-- 双角色舞台卡片
-- 大小 50%–150%、透明度 30%–100%、自主漫步开关
-- 3×3 动作预览网格
-- API 配置页：Base URL、API Key、Model、双角色 System Prompt、保存、测试连接
-- 所有配置通过 Preferences DataStore 持久化，并与悬浮服务双向实时同步
 
-## 验证
+- 双角色舞台卡片 + 实时 Canvas 预览
+- 大小 50%–150%、透明度 30%–100%、自主漫步开关（实时同步到悬浮窗）
+- 9 格动作预览
+- API 配置：Base URL / API Key / Model / 双角色人设编辑 / 保存 / 测试连接（显示首字与总延迟）
+- 所有设置通过 DataStore 持久化
 
-- `assembleDebug` 成功（AGP 8.7.3 / Gradle 8.9 / JDK 17 / compileSdk 35）
-- `testDebugUnitTest` 26/26 通过
-- `lintDebug` 0 error
-- APK：`app/build/outputs/apk/debug/app-debug.apk`
+## 安装
 
-## API 配置
+从 [Releases](../../releases) 下载最新的 `LinePuppy-Duo-vX.Y.Z-debug.apk` 安装。
 
-打开应用 → “API 配置”标签 → 填 Base URL / API Key / Model → 保存。
-“测试连接”会用当前编辑中的参数发一条消息，并显示首字延迟、总耗时与回复。
+首次启动需要授权：
 
-> API Key 按本阶段规范存储在 Preferences DataStore；聊天请求只发送到你配置的模型服务。
+1. **显示在其他应用上层**（悬浮窗）——必需
+2. **通知权限**（Android 13+）——建议开启，用于前台服务通知
 
-## 手动验收
+> 当前 Release 为 **debug 签名**，仅用于个人安装试用，不适合上架应用商店。如需发布版，请用你自己的 keystore 执行 `assembleRelease`。
 
-1. 安装并授权悬浮窗、通知，顶部 Switch 或底部按钮开启桌宠。
-2. 双角色卡片切换；桌面 Poof 变身。
-3. 拖动大小/透明度滑杆，悬浮桌宠实时变化。
-4. 动作预览网格逐个点击，桌宠演示 9 种状态。
-5. 关闭自主漫步后等待 30 秒，不再出现 WALK，但仍会 IDLE/SLEEP。
-6. API 配置保存后测试连接；成功显示延迟与回复。
-7. 双击桌宠输入消息，观察流式气泡与角色动画标签。
-8. 长按菜单切换伙伴，主界面角色卡片同步。
+## 构建
+
+要求 JDK 17、Android SDK 35、Gradle 8.9。
+
+```bash
+# 在项目根目录创建本机专用 local.properties
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest   # 30 个单元测试
+./gradlew :app:lintDebug
+```
+
+本仓库不含 `gradle-wrapper.jar`，若 `./gradlew` 提示缺失，执行一次：
+
+```bash
+gradle wrapper --gradle-version 8.9
+```
+
+或用 Android Studio 直接打开项目同步。
+
+## 配置模型
+
+进入应用 → **API 配置**：
+
+| 服务商 | Base URL | Model 示例 |
+| --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| Moonshot | `https://api.moonshot.cn/v1` | `moonshot-v1-8k` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` |
+| 本地 Ollama | `http://电脑IP:11434/v1` | `ollama list` 中的模型 |
+
+**模型名必须与 Base URL 的服务商一致。** 测试连接失败时会显示真实 HTTP 状态与服务端返回，可长按复制。
+
+> API Key 保存在本机 Preferences DataStore 中，发往你配置的模型服务；不会上传到其他地方。
+
+## 目录结构
+
+```
+app/src/main/java/com/linepuppy/app/
+├── MainActivity.kt                 # Compose 控制面板
+├── ui/MainViewModel.kt             # 配置读写 / 连接测试 / 动作预览
+├── ui/overlay/
+│   ├── LinePuppyView.kt            # 双角色 Canvas + 9 态动画 + 粒子
+│   ├── SpeechBubbleView.kt         # 手绘气泡
+│   ├── FloatingChatInputWindow.kt  # 焦点安全输入框
+│   └── RadialMenuOverlay.kt        # 环形菜单
+├── service/
+│   ├── PetOverlayService.kt        # 前台服务 + 手势 + 对话编排
+│   ├── AutonomousBehaviorScheduler.kt
+│   └── DeviceStateMonitor.kt
+├── data/
+│   ├── SettingsDataStore.kt
+│   ├── model/{ApiConfig,ChatMessage,DefaultPersonas}.kt
+│   ├── network/OpenAiSseClient.kt
+│   └── repository/{ChatRepository,PhraseRepository}.kt
+├── model/{PuppyCharacter,PuppyState}.kt
+└── overlay/                        # 窗口权限、几何、触摸控制
+```
+
+## 已知限制
+
+- API Key 以明文形式存放在 DataStore，未接入 Keystore 加密
+- 会话历史只在内存中，重启应用即清空
+- Release 包为 debug 签名
+
+## 许可
+
+MIT License，详见 [LICENSE](LICENSE)。角色形象源自 moonlab_studio 的「线条小狗」，本项目为个人学习 / 同人作品，商标与角色版权归原作者所有。
