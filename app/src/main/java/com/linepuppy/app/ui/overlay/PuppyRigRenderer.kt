@@ -218,7 +218,7 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         drawEye(canvas, eyes[1], eyeY, eyeState, timeSec)
 
         canvas.drawPath(nosePath, eyeFill)
-        drawMouth(canvas, state)
+        drawMouth(canvas, state, timeSec)
     }
 
     private fun drawEye(canvas: Canvas, cx: Float, cy: Float, state: EyeState, timeSec: Float) {
@@ -243,10 +243,10 @@ class PuppyRigRenderer(private val svg: SvgPathLoader) {
         }
     }
 
-    private fun drawMouth(canvas: Canvas, state: PuppyState) {
+    private fun drawMouth(canvas: Canvas, state: PuppyState, timeSec: Float) {
         when (state) {
-            PuppyState.TALK -> {
-                val open = 1.2f + 3.0f * ((sin(timeSec * 12f) + 1f) * .5f)
+            PuppyState.TALKING -> {
+                val open = 1.2f + 3.0f * (((sin((timeSec * 12f).toDouble()) + 1.0) * .5).toFloat())
                 mouthOval.set(60f, 50f, 67f, 50f + open)
                 canvas.drawOval(mouthOval, eyeFill)
                 mouthOval.set(61.5f, 50f + open * .42f, 65.5f, 50f + open)
