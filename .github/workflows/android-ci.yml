@@ -67,7 +67,13 @@ jobs:
       - name: Read version
         id: version
         run: |
-          VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          # For tagged builds the tag name is authoritative, so the APK file
+          # name can never drift behind the release tag again.
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          fi
           CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
           SHORT_SHA=${GITHUB_SHA::7}
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
