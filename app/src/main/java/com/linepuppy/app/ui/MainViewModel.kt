@@ -10,7 +10,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.linepuppy.app.data.AppSettings
+import com.linepuppy.app.data.ChatHistoryStore
 import com.linepuppy.app.data.SettingsDataStore
+import com.linepuppy.app.data.model.ChatMessage
 import com.linepuppy.app.data.network.ChatErrorKind
 import com.linepuppy.app.data.network.ChatStreamEvent
 import com.linepuppy.app.data.repository.ChatRepository
@@ -60,6 +62,7 @@ sealed interface ConnectionTestState {
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val settingsDataStore = SettingsDataStore(appContext)
+    private val chatHistoryStore = ChatHistoryStore(appContext)
 
     private val _permissionState = MutableStateFlow(readPermissions())
     val permissionState: StateFlow<PermissionUiState> = _permissionState.asStateFlow()
@@ -71,6 +74,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val isPetRunning: StateFlow<Boolean> = PetOverlayRuntime.isRunning
+
+    // v1.5.2: persisted chat records for the settings screen.
+    val chatHistory: StateFlow<List<ChatMessage>> = chatHistoryStore.history.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList(),
+    )
 
     private val _connectionTest = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
     val connectionTest: StateFlow<ConnectionTestState> = _connectionTest.asStateFlow()
@@ -99,6 +109,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutonomousWalk(enabled: Boolean) {
         viewModelScope.launch { settingsDataStore.setAutonomousWalkEnabled(enabled) }
+    }
+
+    // Settings flow in the service observes DataStore, so memory / reminder
+    // changes take effect on the running pet without explicit IPC.
+    fun setMemoryEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setMemoryEnabled(enabled) }
+    }
+
+    fun setReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setReminderEnabled(enabled) }
+    }
+
+    fun setReminderInterval(minutes: Int) {
+        viewModelScope.launch { settingsDataStore.setReminderInterval(minutes) }
+    }
+
+    fun clearChatHistory() {
+        viewModelScope.launch {
+            chatHistoryStore.clear()
+            runCatching { PetOverlayService.clearChatHistory(appContext) }
+        }
+    }
+
+    fun triggerReminderNow() {
+        runCatching { PetOverlayService.triggerReminderNow(appContext) }
+    }
+
+    fun toggleCollapse(): Boolean {
+        if (!isPetRunning.value) return false
+        runCatching { PetOverlayService.toggleCollapse(appContext) }
+        return true
     }
 
     fun saveApiSettings(

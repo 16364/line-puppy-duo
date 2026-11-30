@@ -30,6 +30,7 @@ class RadialMenuOverlay(
         FEED,
         PAT,
         SLEEP,
+        COLLAPSE,
     }
 
     private val windowManager =
@@ -126,14 +127,15 @@ private class RadialMenuView(
         style = Paint.Style.FILL
     }
 
-    private val labels = arrayOf("和我聊天", "切换伙伴", "喂食骨头", "摸摸头", "睡觉/唤醒")
-    private val icons = arrayOf("聊", "换", "喂", "摸", "睡")
+    private val labels = arrayOf("和我聊天", "切换伙伴", "喂食骨头", "摸摸头", "睡觉/唤醒", "收起贴边")
+    private val icons = arrayOf("聊", "换", "喂", "摸", "睡", "收")
     private val actions = arrayOf(
         RadialMenuOverlay.Action.CHAT,
         RadialMenuOverlay.Action.SWITCH_PARTNER,
         RadialMenuOverlay.Action.FEED,
         RadialMenuOverlay.Action.PAT,
         RadialMenuOverlay.Action.SLEEP,
+        RadialMenuOverlay.Action.COLLAPSE,
     )
 
     private val buttonX = FloatArray(BUTTON_COUNT)
@@ -184,9 +186,8 @@ private class RadialMenuView(
         }
 
         for (index in 0 until BUTTON_COUNT) {
-            // 40 degrees apart: five 52dp buttons need more room than a
-            // 30-degree fan would give at this orbit radius.
-            val angle = direction + (index - 2) * (PI.toFloat() / 4.5f)
+            // Six 52dp buttons around the orbit; center the fan on direction.
+            val angle = direction + (index - 2.5f) * (PI.toFloat() / 5f)
             buttonX[index] = (menuCenterX + cos(angle) * orbitRadius).coerceIn(
                 margin + buttonRadius,
                 w - margin - buttonRadius,
@@ -296,7 +297,7 @@ private class RadialMenuView(
         )
 
     private companion object {
-        const val BUTTON_COUNT = 5
+        const val BUTTON_COUNT = 6
         const val INK = 0xFF1E1E1E.toInt()
     }
 }

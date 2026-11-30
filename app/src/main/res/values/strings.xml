@@ -13,4 +13,7 @@
     <string name="character_golden_retriever_tagline">奶油色 · 举双心的温柔暖男</string>
     <string name="current_character">当前出战</string>
     <string name="character_switch_hint">切换后桌面上的小狗会立即同步</string>
+    <string name="reminder_channel_name">小狗定时提醒</string>
+    <string name="reminder_channel_description">小狗按设定间隔发来的关心提醒</string>
+    <string name="reminder_notification_title">小狗来喊你啦 ♡</string>
 </resources>

@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.linepuppy.app.MainActivity
 import com.linepuppy.app.R
 import com.linepuppy.app.data.AppSettings
+import com.linepuppy.app.data.ChatHistoryStore
 import com.linepuppy.app.data.SettingsDataStore
 import com.linepuppy.app.data.network.ChatErrorKind
 import com.linepuppy.app.data.network.ChatStreamEvent
@@ -109,6 +110,8 @@ class PetOverlayService : Service() {
     private var chatRequestId = 0
     private var inputWindow: FloatingChatInputWindow? = null
     private var radialMenu: RadialMenuOverlay? = null
+    private var isCollapsed = false
+    private var reminderJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -119,6 +122,7 @@ class PetOverlayService : Service() {
         chatRepository = ChatRepository(
             settings = settingsState,
             batteryLevelProvider = ::readBatteryLevel,
+            historyStore = ChatHistoryStore(this),
         )
         serviceScope.launch {
             settingsDataStore.settings.collect { settings ->
@@ -126,6 +130,8 @@ class PetOverlayService : Service() {
                 applySettings(settings)
             }
         }
+        // v1.5.2: restore persisted chat memory for the overlay's AI requests.
+        serviceScope.launch(Dispatchers.IO) { chatRepository.restoreHistory() }
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -167,6 +173,21 @@ class PetOverlayService : Service() {
             return START_STICKY
         }
 
+        when (intent?.action) {
+            ACTION_CLEAR_HISTORY -> {
+                serviceScope.launch(Dispatchers.IO) { chatRepository.clearHistory() }
+                return START_STICKY
+            }
+            ACTION_TOGGLE_COLLAPSE -> {
+                if (isAdded) toggleCollapse()
+                return START_STICKY
+            }
+            ACTION_REMINDER -> {
+                triggerAiReminder()
+                return START_STICKY
+            }
+        }
+
         val requested = intent
             ?.getStringExtra(EXTRA_CHARACTER)
             ?.let { PuppyCharacter.fromStored(it) }
@@ -197,6 +218,8 @@ class PetOverlayService : Service() {
         chatJob = null
         scheduler?.stop()
         scheduler = null
+        reminderJob?.cancel()
+        reminderJob = null
         walkJob?.cancel()
         walkJob = null
         deviceStateMonitor?.stop()
@@ -310,6 +333,10 @@ class PetOverlayService : Service() {
      */
     private fun handleTapSequence() {
         val view = petVisual ?: return
+        if (isCollapsed) {
+            toggleCollapse()
+            return
+        }
         if (view.isSwitching) return
         if (view.currentState == PuppyState.DIZZY) return
 
@@ -421,6 +448,7 @@ class PetOverlayService : Service() {
                     view.playState(PuppyState.SLEEP, 0L)
                 }
             }
+            RadialMenuOverlay.Action.COLLAPSE -> toggleCollapse()
         }
     }
 
@@ -457,6 +485,12 @@ class PetOverlayService : Service() {
         "骨头！本小狗开动啦♡"
     } else {
         "嘿嘿，是骨头！谢谢主人~"
+    }
+
+    private fun toastFromService(message: String) {
+        runCatching {
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openSettings() {
@@ -501,9 +535,13 @@ class PetOverlayService : Service() {
     }
 
     private fun applySettings(settings: AppSettings) {
+        applyReminderSettings(settings)
         if (!isAdded) return
         val view = petVisual ?: return
         val params = windowParams ?: return
+
+        // While collapsed, keep the small side-tab size regardless of scale.
+        if (isCollapsed) return
 
         val scaledDp = (PET_SIZE_DP * settings.petScale).roundToInt().coerceIn(70, 210)
         val targetPx = dp(scaledDp)
@@ -531,6 +569,124 @@ class PetOverlayService : Service() {
             stopWalking()
             view.playState(PuppyState.IDLE, 0L)
         }
+    }
+
+    // ---------------------------------------------------------------
+    // v1.5.2: periodic AI-generated reminder (bubble + system notification)
+    // ---------------------------------------------------------------
+
+    private var lastReminderEnabled = false
+    private var lastReminderInterval = -1
+
+    private fun applyReminderSettings(settings: AppSettings) {
+        // Only reschedule when the reminder config actually changed, so
+        // unrelated settings edits don't keep resetting the countdown.
+        if (settings.reminderEnabled == lastReminderEnabled &&
+            settings.reminderIntervalMinutes == lastReminderInterval
+        ) return
+        lastReminderEnabled = settings.reminderEnabled
+        lastReminderInterval = settings.reminderIntervalMinutes
+        reminderJob?.cancel()
+        reminderJob = null
+        if (!settings.reminderEnabled) return
+        val intervalMs = settings.reminderIntervalMinutes.coerceIn(5, 240) * 60_000L
+        reminderJob = serviceScope.launch {
+            delay(intervalMs)
+            while (isActive) {
+                triggerAiReminder()
+                delay(intervalMs)
+            }
+        }
+    }
+
+    private fun triggerAiReminder() {
+        if (!isAdded || isCollapsed) return
+        val character = currentCharacter
+        serviceScope.launch {
+            // Ask the model for one short in-character reminder line; fall back
+            // to the bundled phrase library when no key/network is available.
+            val line = runCatching { generateAiReminder(character) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: phraseRepository.randomPhrase(character, PhraseCategory.SEDENTARY)
+            if (!isAdded || isCollapsed) return@launch
+            petVisual?.playState(PuppyState.WAVE, 2400L)
+            showBubble(cleanActionTag(line), streaming = false)
+            postReminderNotification(cleanActionTag(line))
+        }
+    }
+
+    /** Single-shot (non-streamed) AI reminder line, no chat history mutation. */
+    private suspend fun generateAiReminder(character: PuppyCharacter): String {
+        val config = settingsState.value.toApiConfig()
+        if (!config.isConfigured) return ""
+        val prompt = when (character) {
+            PuppyCharacter.MALTESE ->
+                "用马尔济斯小狗的口吻，用一句不超过25个汉字的话提醒主人起来活动、喝水或休息。只输出这句话，不要动作标签。"
+            PuppyCharacter.GOLDEN_RETRIEVER ->
+                "用小金毛小狗的口吻，用一句不超过25个汉字的话提醒主人起来活动、喝水或休息。只输出这句话，不要动作标签。"
+        }
+        val messages = listOf(
+            com.linepuppy.app.data.model.ChatMessage(
+                com.linepuppy.app.data.model.ChatRole.SYSTEM,
+                prompt,
+            ),
+            com.linepuppy.app.data.model.ChatMessage(
+                com.linepuppy.app.data.model.ChatRole.USER,
+                "现在说",
+            ),
+        )
+        val reply = StringBuilder()
+        chatRepository.streamOnce(config, messages).collect { text -> reply.append(text) }
+        return reply.toString().trim()
+    }
+
+    private fun cleanActionTag(text: String): String =
+        text.replace(Regex("^\\[[A-Z]+\\]\\s*"), "").trim().ifEmpty { "汪呜！该休息一下啦~" }
+
+    private fun postReminderNotification(text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        createReminderChannel()
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            REQUEST_REMINDER,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_puppy)
+            .setContentTitle(getString(R.string.reminder_notification_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .build()
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(REMINDER_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createReminderChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            REMINDER_CHANNEL_ID,
+            getString(R.string.reminder_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = getString(R.string.reminder_channel_description)
+        }
+        manager.createNotificationChannel(channel)
     }
 
     private fun previewStateInternal(state: PuppyState) {
@@ -939,6 +1095,49 @@ class PetOverlayService : Service() {
         safelyUpdateWindow()
     }
 
+    // ---------------------------------------------------------------
+    // v1.5.2: collapse the pet into a small side tab, like a mini window.
+    // ---------------------------------------------------------------
+
+    private fun toggleCollapse() {
+        val params = windowParams ?: return
+        val view = petVisual ?: return
+        isCollapsed = !isCollapsed
+        cancelPendingTaps()
+        hideBubble(false)
+        stopWalking()
+        val density = resources.displayMetrics.density
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        if (isCollapsed) {
+            collapsedSizePx = (COLLAPSED_SIZE_DP * density).roundToInt()
+            collapsedX = params.x
+            collapsedY = params.y
+            params.width = collapsedSizePx
+            params.height = collapsedSizePx
+            // Park it flush against the nearest vertical edge, mid-screen.
+            val onLeft = params.x + params.width / 2 < screenWidth / 2
+            params.x = if (onLeft) 0 else (screenWidth - collapsedSizePx).coerceAtLeast(0)
+            params.y = (screenHeight / 2 - collapsedSizePx / 2).coerceAtLeast(0)
+        } else {
+            val settings = settingsState.value
+            val restored = (PET_SIZE_DP * settings.petScale).roundToInt().coerceIn(70, 210)
+            val targetPx = (restored * density).roundToInt()
+            params.width = targetPx
+            params.height = targetPx
+            params.x = collapsedX.coerceIn(0, (screenWidth - targetPx).coerceAtLeast(0))
+            params.y = collapsedY.coerceIn(0, (screenHeight - targetPx).coerceAtLeast(0))
+        }
+        view.setCollapsed(isCollapsed)
+        view.playState(PuppyState.IDLE, 0L)
+        safelyUpdateWindow()
+        toastFromService(if (isCollapsed) "已收起到侧边，轻触展开" else "已展开")
+    }
+
+    private var collapsedSizePx = 0
+    private var collapsedX = 0
+    private var collapsedY = 0
+
     private fun safelyUpdateWindow() {
         val view = petView ?: return
         val params = windowParams ?: return
@@ -1010,9 +1209,16 @@ class PetOverlayService : Service() {
         private const val ACTION_STOP = "com.linepuppy.app.action.STOP_OVERLAY"
         private const val ACTION_SET_CHARACTER = "com.linepuppy.app.action.SET_CHARACTER"
         private const val ACTION_PREVIEW = "com.linepuppy.app.action.PREVIEW_STATE"
+        private const val ACTION_CLEAR_HISTORY = "com.linepuppy.app.action.CLEAR_HISTORY"
+        private const val ACTION_TOGGLE_COLLAPSE = "com.linepuppy.app.action.TOGGLE_COLLAPSE"
+        private const val ACTION_REMINDER = "com.linepuppy.app.action.REMINDER"
         private const val EXTRA_CHARACTER = "extra_character"
         private const val EXTRA_PREVIEW_STATE = "extra_preview_state"
         private const val PET_SIZE_DP = 140
+        private const val COLLAPSED_SIZE_DP = 64
+        private const val REMINDER_CHANNEL_ID = "line_puppy_reminder"
+        private const val REMINDER_NOTIFICATION_ID = 17003
+        private const val REQUEST_REMINDER = 17004
         private const val FRAME_DELAY_MS = 16L
         private const val WALK_STEP_DP = .45f
         private const val RAPID_TAP_WINDOW_MS = 2000L
@@ -1052,6 +1258,36 @@ class PetOverlayService : Service() {
                     .setAction(ACTION_PREVIEW)
                     .putExtra(EXTRA_PREVIEW_STATE, state.name),
             )
+        }
+
+        fun clearChatHistory(context: Context) {
+            if (!OverlayPermission.isGranted(context)) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    buildIntent(context).setAction(ACTION_CLEAR_HISTORY),
+                )
+            }
+        }
+
+        fun toggleCollapse(context: Context) {
+            if (!OverlayPermission.isGranted(context)) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    buildIntent(context).setAction(ACTION_TOGGLE_COLLAPSE),
+                )
+            }
+        }
+
+        fun triggerReminderNow(context: Context) {
+            if (!OverlayPermission.isGranted(context)) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    buildIntent(context).setAction(ACTION_REMINDER),
+                )
+            }
         }
 
         fun stop(context: Context) {

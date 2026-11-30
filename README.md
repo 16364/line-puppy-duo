@@ -104,7 +104,7 @@
 > 避免改变形象；只有 EAT 状态的饭碗作为场景道具保留。SVG 真源与解析代码
 > 作为历史实现保留，不再参与绘制。
 
-### v1.5.0 更多动画 + 正式签名 + 新图标（当前版本）
+### v1.5.0 更多动画 + 正式签名 + 新图标
 
 | 项目 | 变更 |
 | --- | --- |
@@ -116,6 +116,20 @@
 
 > 升级安装若提示签名冲突，先卸载旧版。设置页「动作预览」新增第二行四个按钮，
 > 可直接预览新动画。
+
+### v1.5.2 大幅动画 + 记忆聊天 + 定时提醒 + 侧边小窗（当前版本）
+
+| 项目 | 变更 |
+| --- | --- |
+| 动画幅度 | 呼吸、耳朵、尾巴、蹦跳/转身/打招呼/大笑、进食/睡觉/拖拽等全部整体变换幅度放大约 1.5~1.8 倍；抠图原图仍逐像素不改 |
+| 聊天记录 | 每轮对话持久化到 DataStore（`ChatHistoryStore`，重启仍在），设置页可查看最近 20 条、一键清空 |
+| 记忆模式 | 开关控制是否把历史对话带入 AI 请求；关闭即每轮独立（无记忆） |
+| 模型选择 | API 配置页新增按服务商分组的常用模型快捷键（OpenAI / DeepSeek / Moonshot / 通义 / Ollama），点选即填入，仍可手改 |
+| 定时提醒 | 可设 5~120 分钟间隔，到点由 AI 生成一句话（无 API 时回退内置短句），弹气泡 + 系统通知喊主人；设置页可「立即试一次」 |
+| 侧边小窗 | 长按菜单新增「收起贴边」，桌宠缩为 64dp 贴边小标签，轻触或再次收起即可展开；设置页也有切换按钮 |
+
+> 定时提醒需要通知权限（Android 13+）；提醒文案由所选模型生成，模型名/Base URL
+> 需与服务商匹配。记忆与提醒开关通过 DataStore 实时同步到正在运行的桌宠。
 
 ### 对话
 
@@ -210,7 +224,7 @@ git push origin main --tags
 ```
 app/src/main/java/com/linepuppy/app/
 ├── MainActivity.kt                 # Compose 控制面板
-├── ui/MainViewModel.kt             # 配置读写 / 连接测试 / 动作预览
+├── ui/MainViewModel.kt             # 配置读写 / 连接测试 / 聊天记录 / 动作预览
 ├── ui/overlay/
 │   ├── LinePuppyView.kt            # 双角色 Canvas + 13 态动画 + 粒子
 │   ├── PuppyBitmapRenderer.kt      # ★ 直接绘制原图抠图 PNG（当前形象真源）
@@ -225,7 +239,8 @@ app/src/main/java/com/linepuppy/app/
 │   ├── AutonomousBehaviorScheduler.kt
 │   └── DeviceStateMonitor.kt
 ├── data/
-│   ├── SettingsDataStore.kt
+│   ├── SettingsDataStore.kt        # 设置（含记忆模式 / 定时提醒配置）
+│   ├── ChatHistoryStore.kt         # ★ v1.5.2 聊天记录持久化（纯 Kotlin 编解码）
 │   ├── model/{ApiConfig,ChatMessage,DefaultPersonas}.kt
 │   ├── network/OpenAiSseClient.kt
 │   └── repository/{ChatRepository,PhraseRepository}.kt

@@ -35,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.heightIn
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 val permissions by viewModel.permissionState.collectAsStateWithLifecycle()
                 val isRunning by viewModel.isPetRunning.collectAsStateWithLifecycle()
                 val testState by viewModel.connectionTest.collectAsStateWithLifecycle()
+                val chatHistory by viewModel.chatHistory.collectAsStateWithLifecycle()
                 MainPanel(
                     settings = settings,
                     permissions = permissions,
@@ -117,6 +120,26 @@ class MainActivity : ComponentActivity() {
                     onScale = viewModel::setPetScale,
                     onAlpha = viewModel::setPetAlpha,
                     onAutonomousWalk = viewModel::setAutonomousWalk,
+                    chatHistory = chatHistory,
+                    onMemoryEnabled = viewModel::setMemoryEnabled,
+                    onReminderEnabled = viewModel::setReminderEnabled,
+                    onReminderInterval = viewModel::setReminderInterval,
+                    onTestReminder = {
+                        if (!viewModel.isPetRunning.value) {
+                            toast("请先开启桌宠")
+                        } else {
+                            viewModel.triggerReminderNow()
+                            toast("提醒已发出")
+                        }
+                    },
+                    onToggleCollapse = {
+                        if (viewModel.toggleCollapse()) {
+                            Unit
+                        } else {
+                            toast("请先开启桌宠")
+                        }
+                    },
+                    onClearHistory = viewModel::clearChatHistory,
                     onPreview = { state ->
                         if (!viewModel.previewState(state)) {
                             toast("请先开启桌宠，再预览动作")
@@ -185,6 +208,13 @@ private fun MainPanel(
     onScale: (Float) -> Unit,
     onAlpha: (Float) -> Unit,
     onAutonomousWalk: (Boolean) -> Unit,
+    chatHistory: List<com.linepuppy.app.data.model.ChatMessage>,
+    onMemoryEnabled: (Boolean) -> Unit,
+    onReminderEnabled: (Boolean) -> Unit,
+    onReminderInterval: (Int) -> Unit,
+    onTestReminder: () -> Unit,
+    onToggleCollapse: () -> Unit,
+    onClearHistory: () -> Unit,
     onPreview: (PuppyState) -> Unit,
     onSaveApi: (String, String, String, String, String) -> Unit,
     onTestApi: (String, String, String, String, String) -> Unit,
@@ -248,6 +278,13 @@ private fun MainPanel(
                         onScale = onScale,
                         onAlpha = onAlpha,
                         onAutonomousWalk = onAutonomousWalk,
+                        chatHistory = chatHistory,
+                        onMemoryEnabled = onMemoryEnabled,
+                        onReminderEnabled = onReminderEnabled,
+                        onReminderInterval = onReminderInterval,
+                        onTestReminder = onTestReminder,
+                        onToggleCollapse = onToggleCollapse,
+                        onClearHistory = onClearHistory,
                         onPreview = onPreview,
                         onRequestOverlay = onRequestOverlay,
                         onRequestNotification = onRequestNotification,
@@ -418,6 +455,13 @@ private fun PetTab(
     onScale: (Float) -> Unit,
     onAlpha: (Float) -> Unit,
     onAutonomousWalk: (Boolean) -> Unit,
+    chatHistory: List<com.linepuppy.app.data.model.ChatMessage>,
+    onMemoryEnabled: (Boolean) -> Unit,
+    onReminderEnabled: (Boolean) -> Unit,
+    onReminderInterval: (Int) -> Unit,
+    onTestReminder: () -> Unit,
+    onToggleCollapse: () -> Unit,
+    onClearHistory: () -> Unit,
     onPreview: (PuppyState) -> Unit,
     onRequestOverlay: () -> Unit,
     onRequestNotification: () -> Unit,
@@ -428,6 +472,9 @@ private fun PetTab(
     }
     var alphaValue by remember(settings.petAlpha) {
         mutableFloatStateOf(settings.petAlpha)
+    }
+    var intervalValue by remember(settings.reminderIntervalMinutes) {
+        mutableFloatStateOf(settings.reminderIntervalMinutes.toFloat())
     }
 
     Column(
@@ -504,6 +551,138 @@ private fun PetTab(
                         checked = settings.autonomousWalkEnabled,
                         onCheckedChange = onAutonomousWalk,
                     )
+                }
+            }
+        }
+
+        SectionTitle("桌面小窗")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("收起 / 展开桌宠", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "像小窗一样贴到侧边，轻触小狗即可展开",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = onToggleCollapse) {
+                    Text("切换")
+                }
+            }
+        }
+
+        SectionTitle("记忆与提醒")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("记忆模式", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "开启后小狗会记住最近的对话，聊天更连贯",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoryEnabled,
+                        onCheckedChange = onMemoryEnabled,
+                    )
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("定时提醒", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "到点小狗会弹气泡并发通知喊你（文案由 AI 生成）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.reminderEnabled,
+                        onCheckedChange = onReminderEnabled,
+                    )
+                }
+                if (settings.reminderEnabled) {
+                    SliderRow(
+                        title = "提醒间隔",
+                        valueText = "${intervalValue.roundToInt()} 分钟",
+                    ) {
+                        Slider(
+                            value = intervalValue,
+                            onValueChange = {
+                                intervalValue = it
+                                onReminderInterval(it.roundToInt())
+                            },
+                            valueRange = 5f..120f,
+                            steps = 22,
+                        )
+                    }
+                    TextButton(onClick = onTestReminder) {
+                        Text("立即试一次提醒")
+                    }
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("聊天记录", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "已保存 ${chatHistory.size} 条对话（重启后仍在）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onClearHistory) {
+                        Text("清空")
+                    }
+                }
+                if (chatHistory.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        chatHistory.takeLast(20).forEach { msg ->
+                            val who = when (msg.role) {
+                                com.linepuppy.app.data.model.ChatRole.USER -> "我"
+                                com.linepuppy.app.data.model.ChatRole.ASSISTANT -> "小狗"
+                                com.linepuppy.app.data.model.ChatRole.SYSTEM -> "系统"
+                            }
+                            Text(
+                                "$who：${msg.content}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -837,6 +1016,27 @@ private fun ApiTab(
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
         )
+        // v1.5.2: one-tap model presets grouped by provider.
+        Text(
+            "常用模型（点击填入，可再手动修改）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        MODEL_PRESETS.forEach { (provider, models) ->
+            Text(provider, style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                models.forEach { model ->
+                    FilterChip(
+                        selected = modelName == model,
+                        onClick = { onModelChange(model) },
+                        label = { Text(model, fontSize = 11.sp) },
+                    )
+                }
+            }
+        }
         Text(
             "模型名必须和 Base URL 的服务商一致：deepseek-chat 不能配 OpenAI 地址，gpt-4o-mini 也不能配 DeepSeek。",
             style = MaterialTheme.typography.bodySmall,
@@ -987,6 +1187,15 @@ private fun characterLabel(character: PuppyCharacter): String =
 
 private fun characterTagline(character: PuppyCharacter): String =
     if (character == PuppyCharacter.MALTESE) "云朵白 · 傲娇小可爱" else "暖金 · 温柔大暖男"
+
+// v1.5.2: common model names by provider (display label -> list of models).
+private val MODEL_PRESETS: List<Pair<String, List<String>>> = listOf(
+    "OpenAI" to listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
+    "DeepSeek" to listOf("deepseek-chat", "deepseek-reasoner"),
+    "Moonshot" to listOf("moonshot-v1-8k", "kimi-latest"),
+    "通义千问" to listOf("qwen-plus", "qwen-turbo"),
+    "Ollama" to listOf("llama3.2", "qwen2.5"),
+)
 
 private val LinePuppyColors = lightColorScheme(
     primary = Color(0xFF6750A4),

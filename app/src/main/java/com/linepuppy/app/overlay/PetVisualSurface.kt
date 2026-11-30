@@ -10,6 +10,8 @@ interface PetVisualSurface {
     /** 切换出战角色。Phase 1 直接重绘；Phase 2 在这里接入 Poof 变身动画。 */
     fun setCharacter(character: PuppyCharacter)
     fun setVisualState(state: PetVisualState)
+    /** v1.5.2: collapse into a small side tab; renderers may no-op. */
+    fun setCollapsed(collapsed: Boolean) = Unit
     fun release()
 }
 

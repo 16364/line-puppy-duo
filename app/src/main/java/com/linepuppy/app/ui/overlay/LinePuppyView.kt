@@ -62,6 +62,7 @@ class LinePuppyView(
     private var stateDurationMs = 0L
     private var pendingCharacter: PuppyCharacter? = null
 
+    private var collapsedMode = false
     private var poofActive = false
     private var poofSwapped = false
     private var poofStartMs = 0L
@@ -246,6 +247,14 @@ class LinePuppyView(
         }
     }
 
+    override fun setCollapsed(collapsed: Boolean) {
+        // WindowManager shrinks the view, so the 140-unit design space scales
+        // the whole cutout down automatically. Suppress particles in tab mode.
+        collapsedMode = collapsed
+        if (collapsed) clearParticles()
+        invalidate()
+    }
+
     override fun release() {
         frameAnimator.cancel()
         onStateChanged = null
@@ -267,8 +276,9 @@ class LinePuppyView(
         val dtSec = dtMs / 1000f
         timeSec += dtSec
 
+        // v1.5.2: amplify every motion so the cutout reads as livelier.
         val breathPeriod = if (state == PuppyState.SLEEP) 5.4f else 3.4f
-        val breathAmp = if (state == PuppyState.IDLE || state == PuppyState.SLEEP) .03f else .014f
+        val breathAmp = if (state == PuppyState.IDLE || state == PuppyState.SLEEP) .05f else .026f
         breathScale = 1f + sin(timeSec * TWO_PI / breathPeriod) * breathAmp
 
         if (blinkStartMs < 0L && now >= blinkNextMs) {
@@ -307,35 +317,35 @@ class LinePuppyView(
 
         // Both breeds now have independent hanging ears, so both swing.
         val earTarget = when (state) {
-            PuppyState.WALK -> sin(timeSec * 8f) * 8f
-            PuppyState.HAPPY -> sin(timeSec * 14f) * 14f
+            PuppyState.WALK -> sin(timeSec * 8f) * 13f
+            PuppyState.HAPPY -> sin(timeSec * 14f) * 22f
             PuppyState.SIGNATURE -> if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
-                sin(timeSec * 12f) * 16f
+                sin(timeSec * 12f) * 24f
             } else {
-                sin(timeSec * 10f) * 8f
+                sin(timeSec * 10f) * 13f
             }
-            PuppyState.DRAGGED -> (-dragVX * .8f).coerceIn(-16f, 16f)
-            PuppyState.TALKING -> sin(timeSec * 20f) * 4f
+            PuppyState.DRAGGED -> (-dragVX * 1.2f).coerceIn(-24f, 24f)
+            PuppyState.TALKING -> sin(timeSec * 20f) * 7f
             PuppyState.SLEEP -> 0f
-            PuppyState.JUMP -> sin(timeSec * 10f) * 9f
-            PuppyState.SPIN -> sin(timeSec * 16f) * 14f
-            PuppyState.WAVE -> sin(timeSec * 11f) * 16f
-            PuppyState.LAUGH -> sin(timeSec * 15f) * 12f
-            else -> sin(timeSec * 2.2f) * 2f
+            PuppyState.JUMP -> sin(timeSec * 10f) * 15f
+            PuppyState.SPIN -> sin(timeSec * 16f) * 22f
+            PuppyState.WAVE -> sin(timeSec * 11f) * 24f
+            PuppyState.LAUGH -> sin(timeSec * 15f) * 19f
+            else -> sin(timeSec * 2.2f) * 4f
         }
         earSpring += (earTarget - earSpring) * (dtSec * 10f).coerceIn(0f, 1f)
 
         // A small ball tail swings less than the old long tails did.
         tailAngle = when (state) {
-            PuppyState.HAPPY -> sin(timeSec * 16f) * 18f
-            PuppyState.SIGNATURE -> sin(timeSec * 12f) * 15f
-            PuppyState.WALK -> sin(timeSec * 8f) * 8f
-            PuppyState.DRAGGED -> sin(timeSec * 6f) * 6f
-            PuppyState.JUMP -> sin(timeSec * 10f) * 10f
-            PuppyState.SPIN -> sin(timeSec * 16f) * 16f
-            PuppyState.WAVE -> sin(timeSec * 11f) * 10f
-            PuppyState.LAUGH -> sin(timeSec * 15f) * 18f
-            else -> sin(timeSec * 2.2f) * 4f
+            PuppyState.HAPPY -> sin(timeSec * 16f) * 28f
+            PuppyState.SIGNATURE -> sin(timeSec * 12f) * 24f
+            PuppyState.WALK -> sin(timeSec * 8f) * 13f
+            PuppyState.DRAGGED -> sin(timeSec * 6f) * 10f
+            PuppyState.JUMP -> sin(timeSec * 10f) * 16f
+            PuppyState.SPIN -> sin(timeSec * 16f) * 26f
+            PuppyState.WAVE -> sin(timeSec * 11f) * 16f
+            PuppyState.LAUGH -> sin(timeSec * 15f) * 28f
+            else -> sin(timeSec * 2.2f) * 7f
         }
 
         if (state != PuppyState.DRAGGED) {
@@ -363,7 +373,7 @@ class LinePuppyView(
     // ---- Particle simulation ----
 
     private fun spawnParticlesIfNeeded(now: Long) {
-        if (poofActive) return
+        if (poofActive || collapsedMode) return
         val interval = when (state) {
             PuppyState.HAPPY -> 140L
             // Both signatures now emit floating petals/hearts tinted to the
@@ -567,32 +577,49 @@ class LinePuppyView(
         canvas.scale(currentCharacter.visualScale, currentCharacter.visualScale, 70f, GROUND_Y)
         when (state) {
             PuppyState.SLEEP -> {
-                canvas.scale(1f, .84f, 70f, GROUND_Y)
-                canvas.translate(0f, 6f)
+                canvas.scale(1f, .78f, 70f, GROUND_Y)
+                canvas.translate(0f, 8f)
             }
             PuppyState.EAT -> {
-                val dip = (sin(timeSec * 6f - 1.57f) + 1f) * 1.4f
-                canvas.rotate(7f, 70f, GROUND_Y)
+                val dip = (sin(timeSec * 6f - 1.57f) + 1f) * 2.4f
+                canvas.rotate(11f, 70f, GROUND_Y)
                 canvas.translate(0f, dip)
             }
             PuppyState.DRAGGED -> {
-                canvas.translate(0f, (-5f + (dragVY * .12f).coerceIn(-4f, 4f)))
-                canvas.rotate((-dragVX * .35f).coerceIn(-10f, 10f), 70f, 80f)
+                canvas.translate(0f, (-7f + (dragVY * .18f).coerceIn(-6f, 6f)))
+                canvas.rotate((-dragVX * .55f).coerceIn(-16f, 16f), 70f, 80f)
             }
             PuppyState.SIGNATURE -> {
                 if (currentCharacter == PuppyCharacter.GOLDEN_RETRIEVER) {
-                    canvas.rotate(-6f, 70f, GROUND_Y)
-                    canvas.translate(0f, 1.5f)
+                    canvas.rotate(-10f, 70f, GROUND_Y)
+                    canvas.translate(0f, 2.5f)
                 } else {
-                    canvas.translate(0f, -abs(sin(timeSec * 5f)) * 1.2f)
+                    canvas.translate(0f, -abs(sin(timeSec * 5f)) * 2.6f)
                 }
             }
-            PuppyState.DIZZY -> canvas.translate(sin(timeSec * 9f) * 2.2f, 0f)
+            PuppyState.DIZZY -> canvas.translate(sin(timeSec * 9f) * 4.5f, 0f)
             PuppyState.WALK -> {
-                canvas.rotate(sin(timeSec * 8f) * 1.8f, 70f, GROUND_Y)
-                canvas.translate(0f, -abs(sin(timeSec * 8f)) * 1.2f)
+                canvas.rotate(sin(timeSec * 8f) * 3.5f, 70f, GROUND_Y)
+                canvas.translate(0f, -abs(sin(timeSec * 8f)) * 3f)
             }
-            PuppyState.TALKING -> canvas.translate(0f, sin(timeSec * 18f) * .5f)
+            PuppyState.TALKING -> canvas.translate(0f, sin(timeSec * 18f) * 1.3f)
+            // v1.5.2: amplified whole-body transforms for the four extra states.
+            PuppyState.JUMP -> {
+                val hop = abs(sin(timeSec * 9f))
+                canvas.translate(0f, -hop * 26f)
+                canvas.rotate(sin(timeSec * 9f) * 6f, 70f, GROUND_Y)
+            }
+            PuppyState.SPIN -> {
+                val turn = cos(timeSec * 10f)
+                canvas.scale(turn, 1f, 70f, 80f)
+                canvas.translate(0f, -abs(sin(timeSec * 10f)) * 5f)
+            }
+            PuppyState.WAVE -> canvas.rotate(sin(timeSec * 11f) * 13f, 70f, GROUND_Y)
+            PuppyState.LAUGH -> {
+                val bounce = abs(sin(timeSec * 13f))
+                canvas.scale(1f + bounce * .10f, 1f - bounce * .08f, 70f, GROUND_Y)
+                canvas.translate(0f, -bounce * 3.5f)
+            }
             else -> Unit
         }
     }

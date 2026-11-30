@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.linepuppy.app.data.model.ApiConfig
@@ -27,6 +28,11 @@ data class AppSettings(
     val petScale: Float = 1.0f,
     val petAlpha: Float = 1.0f,
     val autonomousWalkEnabled: Boolean = true,
+    // v1.5.2: memory mode feeds recent chat history back into AI requests.
+    val memoryEnabled: Boolean = true,
+    // v1.5.2: proactive AI reminder, 0 = disabled.
+    val reminderEnabled: Boolean = false,
+    val reminderIntervalMinutes: Int = 30,
     val baseUrl: String = "https://api.openai.com/v1",
     val apiKey: String = "",
     val modelName: String = "gpt-4o-mini",
@@ -60,6 +66,10 @@ class SettingsDataStore(context: Context) {
                 petScale = (prefs[KEY_SCALE] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE),
                 petAlpha = (prefs[KEY_ALPHA] ?: 1.0f).coerceIn(MIN_ALPHA, MAX_ALPHA),
                 autonomousWalkEnabled = prefs[KEY_AUTO_WALK] ?: true,
+                memoryEnabled = prefs[KEY_MEMORY] ?: true,
+                reminderEnabled = prefs[KEY_REMINDER_ENABLED] ?: false,
+                reminderIntervalMinutes = (prefs[KEY_REMINDER_INTERVAL] ?: 30)
+                    .coerceIn(MIN_REMINDER_MINUTES, MAX_REMINDER_MINUTES),
                 baseUrl = prefs[KEY_BASE_URL] ?: "https://api.openai.com/v1",
                 apiKey = prefs[KEY_API_KEY] ?: "",
                 modelName = prefs[KEY_MODEL] ?: "gpt-4o-mini",
@@ -92,6 +102,20 @@ class SettingsDataStore(context: Context) {
         appContext.appSettingsDataStore.edit { it[KEY_AUTO_WALK] = enabled }
     }
 
+    suspend fun setMemoryEnabled(enabled: Boolean) {
+        appContext.appSettingsDataStore.edit { it[KEY_MEMORY] = enabled }
+    }
+
+    suspend fun setReminderEnabled(enabled: Boolean) {
+        appContext.appSettingsDataStore.edit { it[KEY_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setReminderInterval(minutes: Int) {
+        appContext.appSettingsDataStore.edit {
+            it[KEY_REMINDER_INTERVAL] = minutes.coerceIn(MIN_REMINDER_MINUTES, MAX_REMINDER_MINUTES)
+        }
+    }
+
     suspend fun saveApiSettings(
         baseUrl: String,
         apiKey: String,
@@ -115,11 +139,16 @@ class SettingsDataStore(context: Context) {
         const val MAX_SCALE = 1.5f
         const val MIN_ALPHA = 0.3f
         const val MAX_ALPHA = 1.0f
+        const val MIN_REMINDER_MINUTES = 5
+        const val MAX_REMINDER_MINUTES = 240
 
         private val KEY_CHARACTER = stringPreferencesKey("character")
         private val KEY_SCALE = floatPreferencesKey("size_scale")
         private val KEY_ALPHA = floatPreferencesKey("alpha")
         private val KEY_AUTO_WALK = booleanPreferencesKey("auto_walk")
+        private val KEY_MEMORY = booleanPreferencesKey("memory_enabled")
+        private val KEY_REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
+        private val KEY_REMINDER_INTERVAL = intPreferencesKey("reminder_interval_minutes")
         private val KEY_BASE_URL = stringPreferencesKey("base_url")
         private val KEY_API_KEY = stringPreferencesKey("api_key")
         private val KEY_MODEL = stringPreferencesKey("model_name")

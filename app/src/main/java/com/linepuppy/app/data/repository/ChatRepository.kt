@@ -1,6 +1,7 @@
 package com.linepuppy.app.data.repository
 
 import com.linepuppy.app.data.AppSettings
+import com.linepuppy.app.data.ChatHistoryStore
 import com.linepuppy.app.data.model.ApiConfig
 import com.linepuppy.app.data.model.ChatMessage
 import com.linepuppy.app.data.model.ChatRole
@@ -17,7 +18,9 @@ import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Owns the two personas, the last six rounds of context, and the mapping from
@@ -30,8 +33,42 @@ class ChatRepository(
     private val timeProvider: () -> String = {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     },
+    private val historyStore: ChatHistoryStore? = null,
 ) {
     private val history = ArrayDeque<ChatMessage>()
+
+    /** Snapshot of persisted history for the settings screen. */
+    fun persistedHistory(): Flow<List<ChatMessage>> =
+        historyStore?.history ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    /** Load persisted messages into the in-memory request window on startup. */
+    suspend fun restoreHistory() {
+        val store = historyStore ?: return
+        val saved = store.history.first()
+        history.clear()
+        saved.takeLast(MAX_HISTORY_MESSAGES).forEach { history.addLast(it) }
+    }
+
+    suspend fun clearHistory() {
+        history.clear()
+        historyStore?.clear()
+    }
+
+    /**
+     * v1.5.2: one-shot streaming used by the proactive reminder. Unlike
+     * [send] it never touches the chat history and ignores memory mode.
+     */
+    fun streamOnce(
+        config: ApiConfig,
+        messages: List<ChatMessage>,
+    ): Flow<String> = flow {
+        client.stream(config, messages).collect { event ->
+            when (event) {
+                is ChatStreamEvent.Delta -> emit(event.text)
+                else -> Unit
+            }
+        }
+    }
 
     fun send(userText: String, character: PuppyCharacter): Flow<ChatStreamEvent> = flow {
         val clean = userText.trim()
@@ -54,9 +91,11 @@ class ChatRepository(
             batteryLevel = batteryLevelProvider(),
             time = timeProvider(),
         )
+        // Memory mode off => stateless: only system prompt + current message.
+        val memoryOn = settings.value.memoryEnabled
         val requestMessages = ArrayList<ChatMessage>(history.size + 2)
         requestMessages.add(ChatMessage(ChatRole.SYSTEM, systemPrompt))
-        requestMessages.addAll(history)
+        if (memoryOn) requestMessages.addAll(history)
         requestMessages.add(ChatMessage(ChatRole.USER, clean))
 
         val assistantText = StringBuilder()
@@ -106,10 +145,6 @@ class ChatRepository(
             commit(clean, assistantText.toString())
             emit(ChatStreamEvent.Done)
         }
-    }
-
-    fun clearHistory() {
-        history.clear()
     }
 
     fun buildSystemPrompt(
@@ -181,13 +216,17 @@ class ChatRepository(
         }
     }
 
-    private fun commit(userText: String, assistantText: String) {
+    private suspend fun commit(userText: String, assistantText: String) {
         if (assistantText.isBlank()) return
-        history.addLast(ChatMessage(ChatRole.USER, userText))
-        history.addLast(ChatMessage(ChatRole.ASSISTANT, assistantText))
+        val userMessage = ChatMessage(ChatRole.USER, userText)
+        val assistantMessage = ChatMessage(ChatRole.ASSISTANT, assistantText)
+        history.addLast(userMessage)
+        history.addLast(assistantMessage)
         while (history.size > MAX_HISTORY_MESSAGES) {
             history.removeFirst()
         }
+        // Persist every round so "chat history" survives an app restart.
+        historyStore?.appendAll(listOf(userMessage, assistantMessage))
     }
 
     private companion object {
