@@ -61,8 +61,8 @@ jobs:
       - name: Lint
         run: gradle :app:lintDebug --no-daemon --stacktrace
 
-      - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Assemble signed release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Read version
         id: version
@@ -78,13 +78,13 @@ jobs:
           SHORT_SHA=${GITHUB_SHA::7}
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "apk_name=LinePuppy-Duo-v${VERSION}-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_name=LinePuppy-Duo-v${VERSION}-release.apk" >> "$GITHUB_OUTPUT"
           echo "artifact_name=line-puppy-duo-${VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk \
+          cp app/build/outputs/apk/release/app-release.apk \
              "dist/${{ steps.version.outputs.apk_name }}"
           ls -lh dist/
 
@@ -97,7 +97,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload debug APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.artifact_name }}

@@ -14,9 +14,11 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Signing & secrets
+# Signing & secrets (release.jks is intentionally committed: this personal
+# fan project ships a fixed self-signed release key so CI can sign APKs)
 *.jks
 *.keystore
+!app/release.jks
 api_secrets.*
 
 # OS / editor

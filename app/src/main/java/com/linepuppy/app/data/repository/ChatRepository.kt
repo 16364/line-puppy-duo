@@ -196,7 +196,7 @@ class ChatRepository(
         val OUTPUT_RULES = """
             回复要求：
             1. 全文控制在 15~45 个汉字，口语化、短句、可爱，不要长篇解释。
-            2. 必须以动作标签开头，标签只能是 [HAPPY] [TALKING] [EAT] [SLEEP] [DIZZY] [SIGNATURE] 之一。
+            2. 必须以动作标签开头，标签只能是 [HAPPY] [TALKING] [EAT] [SLEEP] [DIZZY] [SIGNATURE] [JUMP] [SPIN] [WAVE] [LAUGH] 之一。
             3. 标签后直接写正文，不要解释标签，不要换行、列表或 Markdown。
         """.trimIndent()
     }

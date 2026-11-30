@@ -14,4 +14,10 @@ enum class PuppyState {
     TALKING,
     DIZZY,
     SIGNATURE,
+    // v1.5.0: four extra animations. The artwork is a flat cutout, so these
+    // are expressed purely through whole-body transforms + particles.
+    JUMP,
+    SPIN,
+    WAVE,
+    LAUGH,
 }

@@ -13,16 +13,29 @@ android {
         applicationId = "com.linepuppy.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.3.2"
+        versionCode = 15
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
+    // v1.5.0: ship a properly signed release APK instead of the debug one.
+    // Self-signed keystore for this personal fan project; credentials are
+    // intentionally simple (this is not a production signing key).
+    signingConfigs {
+        create("release") {
+            storeFile = file("release.jks")
+            storePassword = "linepuppy2026"
+            keyAlias = "linepuppy"
+            keyPassword = "linepuppy2026"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

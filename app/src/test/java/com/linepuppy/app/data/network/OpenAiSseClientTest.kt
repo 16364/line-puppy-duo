@@ -35,6 +35,18 @@ class OpenAiSseClientTest {
     }
 
     @Test
+    fun `v1 5 0 tags map to the four new animations`() {
+        val parser = TagHeaderBuffer()
+        assertEquals(PuppyState.JUMP, parser.feed("[JUMP] 蹦").state)
+        val spin = TagHeaderBuffer()
+        assertEquals(PuppyState.SPIN, spin.feed("[SPIN] 转").state)
+        val wave = TagHeaderBuffer()
+        assertEquals(PuppyState.WAVE, wave.feed("[WAVE] 嗨").state)
+        val laugh = TagHeaderBuffer()
+        assertEquals(PuppyState.LAUGH, laugh.feed("[LAUGH] 哈").state)
+    }
+
+    @Test
     fun `unknown tag degrades to talking and strips the tag`() {
         val parser = TagHeaderBuffer()
         val result = parser.feed("[SMILE] 嘿嘿")

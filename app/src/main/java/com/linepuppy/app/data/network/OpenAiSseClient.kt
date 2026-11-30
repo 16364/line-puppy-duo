@@ -120,6 +120,10 @@ class TagHeaderBuffer {
         "SLEEP" -> PuppyState.SLEEP
         "DIZZY" -> PuppyState.DIZZY
         "SIGNATURE" -> PuppyState.SIGNATURE
+        "JUMP" -> PuppyState.JUMP
+        "SPIN" -> PuppyState.SPIN
+        "WAVE" -> PuppyState.WAVE
+        "LAUGH" -> PuppyState.LAUGH
         else -> PuppyState.TALKING
     }
 

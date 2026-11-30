@@ -103,7 +103,9 @@ class LinePuppyView(
 
     // ---- Reused geometry ----
     private val heartPath = Path()
+    private val starPath = Path()
     private val shadowRect = RectF()
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     // ---- Particle pool ----
     private val px = FloatArray(MAX_PARTICLES)
@@ -135,6 +137,7 @@ class LinePuppyView(
     init {
         contentDescription = "线条小狗；拖动可移动"
         buildHeartPath(heartPath)
+        buildStarPath(starPath)
         blinkNextMs = SystemClock.uptimeMillis() + 3000L
     }
 
@@ -170,11 +173,19 @@ class LinePuppyView(
     fun playTapReaction() {
         if (poofActive) return
         val roll = random.nextInt(100)
-        if (currentCharacter == PuppyCharacter.MALTESE) {
-            if (roll < 55) playSignature() else playState(PuppyState.HAPPY)
-        } else {
-            if (roll < 55) playState(PuppyState.HAPPY) else playSignature()
+        // Each breed keeps its signature bias; v1.5.0 adds extra reactions so
+        // repeated taps do not look identical.
+        val signatureBias = if (currentCharacter == PuppyCharacter.MALTESE) 45 else 55
+        if (roll < signatureBias) {
+            playSignature()
+            return
         }
+        val extra = if (currentCharacter == PuppyCharacter.MALTESE) {
+            listOf(PuppyState.HAPPY, PuppyState.WAVE, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.SPIN)
+        } else {
+            listOf(PuppyState.HAPPY, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.WAVE, PuppyState.SPIN)
+        }
+        playState(extra[random.nextInt(extra.size)])
     }
 
     fun switchCharacter(newCharacter: PuppyCharacter) {
@@ -306,6 +317,10 @@ class LinePuppyView(
             PuppyState.DRAGGED -> (-dragVX * .8f).coerceIn(-16f, 16f)
             PuppyState.TALKING -> sin(timeSec * 20f) * 4f
             PuppyState.SLEEP -> 0f
+            PuppyState.JUMP -> sin(timeSec * 10f) * 9f
+            PuppyState.SPIN -> sin(timeSec * 16f) * 14f
+            PuppyState.WAVE -> sin(timeSec * 11f) * 16f
+            PuppyState.LAUGH -> sin(timeSec * 15f) * 12f
             else -> sin(timeSec * 2.2f) * 2f
         }
         earSpring += (earTarget - earSpring) * (dtSec * 10f).coerceIn(0f, 1f)
@@ -316,6 +331,10 @@ class LinePuppyView(
             PuppyState.SIGNATURE -> sin(timeSec * 12f) * 15f
             PuppyState.WALK -> sin(timeSec * 8f) * 8f
             PuppyState.DRAGGED -> sin(timeSec * 6f) * 6f
+            PuppyState.JUMP -> sin(timeSec * 10f) * 10f
+            PuppyState.SPIN -> sin(timeSec * 16f) * 16f
+            PuppyState.WAVE -> sin(timeSec * 11f) * 10f
+            PuppyState.LAUGH -> sin(timeSec * 15f) * 18f
             else -> sin(timeSec * 2.2f) * 4f
         }
 
@@ -335,6 +354,10 @@ class LinePuppyView(
         PuppyState.TALKING -> 0L
         PuppyState.DIZZY -> 3000L
         PuppyState.SIGNATURE -> 2800L
+        PuppyState.JUMP -> 1500L
+        PuppyState.SPIN -> 2200L
+        PuppyState.WAVE -> 2400L
+        PuppyState.LAUGH -> 2600L
     }
 
     // ---- Particle simulation ----
@@ -348,6 +371,10 @@ class LinePuppyView(
             PuppyState.SIGNATURE -> 120L
             PuppyState.EAT -> 420L
             PuppyState.SLEEP -> 520L
+            PuppyState.JUMP -> 150L
+            PuppyState.SPIN -> 120L
+            PuppyState.WAVE -> 200L
+            PuppyState.LAUGH -> 130L
             else -> 0L
         }
         if (interval == 0L || now - lastParticleMs < interval) return
@@ -357,6 +384,10 @@ class LinePuppyView(
             state == PuppyState.SIGNATURE -> spawnHeart()
             state == PuppyState.EAT -> spawnNote()
             state == PuppyState.SLEEP -> spawnZzz()
+            state == PuppyState.JUMP -> spawnSpark()
+            state == PuppyState.SPIN -> spawnSpark()
+            state == PuppyState.WAVE -> spawnHeart()
+            state == PuppyState.LAUGH -> spawnHeart()
         }
     }
 
@@ -421,6 +452,20 @@ class LinePuppyView(
             life = 1700f + random.nextFloat() * 300f,
             size = .9f + random.nextFloat() * .3f,
             angle = 0f,
+        )
+    }
+
+    /** v1.5.0: twinkling four-point star for JUMP / SPIN. */
+    private fun spawnSpark() {
+        spawnParticle(
+            type = PARTICLE_STAR,
+            x = 70f + random.nextInt(-26, 27).toFloat(),
+            y = 40f + random.nextInt(-6, 7).toFloat(),
+            vx = random.nextFloat() * 12f - 6f,
+            vy = -14f - random.nextFloat() * 14f,
+            life = 700f + random.nextFloat() * 350f,
+            size = .7f + random.nextFloat() * .7f,
+            angle = random.nextFloat() * 60f - 30f,
         )
     }
 
@@ -588,6 +633,20 @@ class LinePuppyView(
                     val radius = psize[i] * (1.7f - .7f * lifeRatio)
                     canvas.drawCircle(px[i], py[i], radius, smokePaint)
                 }
+                PARTICLE_STAR -> {
+                    starPaint.color = if (currentCharacter == PuppyCharacter.MALTESE) {
+                        0xFFF2D65C.toInt()
+                    } else {
+                        0xFFF4A9AE.toInt()
+                    }
+                    starPaint.alpha = alpha
+                    canvas.save()
+                    canvas.translate(px[i], py[i])
+                    canvas.rotate(pangle[i] + timeSec * 120f)
+                    canvas.scale(psize[i], psize[i])
+                    canvas.drawPath(starPath, starPaint)
+                    canvas.restore()
+                }
             }
         }
     }
@@ -604,6 +663,17 @@ class LinePuppyView(
         path.close()
     }
 
+    /** Four-point twinkle used by the new jump / spin reactions. */
+    private fun buildStarPath(path: Path) {
+        path.reset()
+        path.moveTo(0f, -5f)
+        path.quadTo(.9f, -.9f, 5f, 0f)
+        path.quadTo(.9f, .9f, 0f, 5f)
+        path.quadTo(-.9f, .9f, -5f, 0f)
+        path.quadTo(-.9f, -.9f, 0f, -5f)
+        path.close()
+    }
+
     private companion object {
         const val DESIGN_SIZE = 140f
         const val GROUND_Y = 126f
@@ -616,6 +686,7 @@ class LinePuppyView(
         const val PARTICLE_NOTE = 1
         const val PARTICLE_ZZZ = 2
         const val PARTICLE_SMOKE = 3
+        const val PARTICLE_STAR = 4
 
         const val NOTE_TEXT = "♪"
         const val Z_TEXT = "Z"

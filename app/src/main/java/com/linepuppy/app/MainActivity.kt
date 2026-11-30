@@ -685,6 +685,16 @@ private fun ActionPreviewCard(
                 isRunning,
                 onPreview,
             )
+            PreviewRow(
+                listOf(
+                    PuppyState.JUMP to "蹦跳",
+                    PuppyState.SPIN to "转身",
+                    PuppyState.WAVE to "打招呼",
+                    PuppyState.LAUGH to "大笑",
+                ),
+                isRunning,
+                onPreview,
+            )
         }
     }
 }

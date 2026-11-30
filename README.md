@@ -104,6 +104,19 @@
 > 避免改变形象；只有 EAT 状态的饭碗作为场景道具保留。SVG 真源与解析代码
 > 作为历史实现保留，不再参与绘制。
 
+### v1.5.0 更多动画 + 正式签名 + 新图标（当前版本）
+
+| 项目 | 变更 |
+| --- | --- |
+| 动画 | 9 态 → **13 态**，新增 `JUMP` 蹦跳 / `SPIN` 转身 / `WAVE` 打招呼 / `LAUGH` 大笑；单击随机触发，LLM 也可通过 `[JUMP][SPIN][WAVE][LAUGH]` 标签调用 |
+| 实现方式 | 全部通过整体变换 + 星星粒子驱动，抠图原图逐像素不改动；新增四角星粒子 |
+| 签名 | 弃用 debug 包，Release 改用 `app/release.jks` 正式签名的 `*-release.apk` |
+| 图标 | 启动图标由矢量双头改为**抠图小白原图**，含各密度 mipmap + 自适应前景 + 单色层 |
+| 版本 | `versionName=1.5.0`、`versionCode=15` |
+
+> 升级安装若提示签名冲突，先卸载旧版。设置页「动作预览」新增第二行四个按钮，
+> 可直接预览新动画。
+
 ### 对话
 
 - OpenAI 兼容 `POST {baseUrl}/chat/completions`，`stream: true`
@@ -123,14 +136,16 @@
 
 ## 安装
 
-从 [Releases](../../releases) 下载最新的 `LinePuppy-Duo-vX.Y.Z-debug.apk` 安装。
+从 [Releases](../../releases) 下载最新的 `LinePuppy-Duo-vX.Y.Z-release.apk` 安装。
 
 首次启动需要授权：
 
 1. **显示在其他应用上层**（悬浮窗）——必需
 2. **通知权限**（Android 13+）——建议开启，用于前台服务通知
 
-> 当前 Release 为 **debug 签名**，仅用于个人安装试用，不适合上架应用商店。如需发布版，请用你自己的 keystore 执行 `assembleRelease`。
+> v1.5.0 起 Release 为 **正式签名的 release 包**（`app/release.jks` 自签名密钥），
+> 不再是 debug 签名。升级安装时若提示签名冲突，先卸载旧版再装。此密钥仅用于
+> 个人学习 / 同人试用，正式上架请替换为你自己的 keystore。
 
 ## 构建
 
@@ -140,8 +155,8 @@
 # 在项目根目录创建本机专用 local.properties
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
-./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest   # 30 个单元测试
+./gradlew :app:assembleRelease      # 正式签名包，输出到 app/build/outputs/apk/release/
+./gradlew :app:testDebugUnitTest   # 单元测试
 ./gradlew :app:lintDebug
 ```
 
@@ -197,8 +212,9 @@ app/src/main/java/com/linepuppy/app/
 ├── MainActivity.kt                 # Compose 控制面板
 ├── ui/MainViewModel.kt             # 配置读写 / 连接测试 / 动作预览
 ├── ui/overlay/
-│   ├── LinePuppyView.kt            # 双角色 Canvas + 9 态动画 + 粒子
-│   ├── PuppyRigRenderer.kt         # 从 SVG 取轮廓 + 绘制 / 渐变 / Canvas 变换
+│   ├── LinePuppyView.kt            # 双角色 Canvas + 13 态动画 + 粒子
+│   ├── PuppyBitmapRenderer.kt      # ★ 直接绘制原图抠图 PNG（当前形象真源）
+│   ├── PuppyRigRenderer.kt         # 旧 SVG 渲染器（历史实现，不再使用）
 │   ├── SvgPathParser.kt            # 精简 SVG path → android.graphics.Path
 │   ├── SvgPathLoader.kt            # 读 assets/svg 按 id 供给 Path
 │   ├── SpeechBubbleView.kt         # 手绘气泡
@@ -217,14 +233,19 @@ app/src/main/java/com/linepuppy/app/
 └── overlay/                        # 窗口权限、几何、触摸控制
 
 app/src/main/assets/
-└── svg/puppy_rig.svg               # ★ 双角色形象几何唯一真源（14 条轮廓）
+├── img/puppy_maltese.png           # ★ 小白：原图抠图透明底（当前形象）
+├── img/puppy_retriever.png         # ★ 小金毛：原图抠图透明底（当前形象）
+└── svg/puppy_rig.svg               # 旧 SVG 轮廓真源（历史实现）
+
+app/src/main/res/mipmap-*/          # 启动图标：抠图小白（v1.5.0）
+app/release.jks                     # 自签名 release 密钥（v1.5.0）
 ```
 
 ## 已知限制
 
 - API Key 以明文形式存放在 DataStore，未接入 Keystore 加密
 - 会话历史只在内存中，重启应用即清空
-- Release 包为 debug 签名
+- Release 包使用仓库内自签名密钥，非应用商店级正式签名
 
 ## 许可
 
