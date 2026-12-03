@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- OpenAI-compatible HTTPS/SSE, plus local Ollama HTTP endpoints. -->
+    <!-- OpenAI-compatible HTTPS/SSE, plus local Ollama HTTP endpoints.
+         v1.5.3 hardening: cleartext traffic is no longer allowed app-wide, the
+         policy lives in res/xml/network_security_config.xml (loopback only). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Draw above other apps; user grants this from Settings. -->
@@ -23,7 +25,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.LinePuppy"
         tools:targetApi="31">
 

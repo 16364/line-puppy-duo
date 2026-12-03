@@ -9,6 +9,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -26,6 +27,7 @@ import org.json.JSONObject
 enum class ChatErrorKind {
     MISSING_API_KEY,
     INVALID_URL,
+    INSECURE_TRANSPORT,
     UNAUTHORIZED,
     RATE_LIMITED,
     TIMEOUT,
@@ -141,6 +143,7 @@ class TagHeaderBuffer {
 class OpenAiSseClient(
     private val client: OkHttpClient = defaultClient(),
 ) {
+    @OptIn(InternalCoroutinesApi::class)
     fun stream(
         config: ApiConfig,
         messages: List<ChatMessage>,
@@ -152,6 +155,20 @@ class OpenAiSseClient(
         val endpoint = endpointFor(config.baseUrl)
         if (endpoint.isBlank()) {
             emit(ChatStreamEvent.Error(ChatErrorKind.INVALID_URL))
+            return@flow
+        }
+        // The API key travels in an Authorization header. Over plain HTTP it
+        // would be readable by anything on the network path, so only local
+        // endpoints (Ollama on the same machine or the LAN) may use http://.
+        if (!isTransportAllowed(endpoint)) {
+            emit(
+                ChatStreamEvent.Error(
+                    kind = ChatErrorKind.INSECURE_TRANSPORT,
+                    detail = endpoint,
+                    message = "远程接口必须使用 https://，否则 API Key 会以明文过网。" +
+                        "本地 Ollama 可以继续使用 http://127.0.0.1 或局域网地址。",
+                ),
+            )
             return@flow
         }
 
@@ -170,7 +187,18 @@ class OpenAiSseClient(
 
         val call = client.newCall(request)
         val job = currentCoroutineContext()[Job]
-        val cancellation = job?.invokeOnCompletion { call.cancel() }
+        // `onCancelling = true` makes the handler fire the moment cancellation
+        // *starts*, not when the job finally completes. The flow body is
+        // blocked in a synchronous socket read, so it can only unwind after the
+        // call is actually cancelled -- with the default (onCancelling = false)
+        // the callback would never run and the server would keep generating
+        // (and billing) tokens after the user hit cancel.
+        val cancellation = job?.invokeOnCompletion(
+            onCancelling = true,
+            invokeImmediately = true,
+        ) {
+            call.cancel()
+        }
         var response: Response? = null
         try {
             response = call.execute()
@@ -270,6 +298,42 @@ class OpenAiSseClient(
         else -> ChatErrorKind.HTTP
     }
 
+    /**
+     * Plain HTTP is only allowed for loopback and private LAN addresses, which
+     * covers a locally running Ollama. Everything else must use https so the
+     * bearer token is never sent in the clear.
+     *
+     * A network security config cannot express this: its `<domain>` elements
+     * do not support CIDR ranges, so private LAN addresses cannot be listed
+     * there and the check has to happen here.
+     */
+    private fun isTransportAllowed(endpoint: String): Boolean {
+        val uri = runCatching { java.net.URI(endpoint) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "https") return true
+        if (scheme != "http") return false
+        return isLocalHost(uri.host.orEmpty())
+    }
+
+    private fun isLocalHost(host: String): Boolean {
+        val h = host.lowercase(Locale.ROOT).removeSurrounding("[", "]")
+        if (h.isEmpty()) return false
+        if (h == "localhost" || h.endsWith(".localhost")) return true
+        if (h == "::1" || h == "0:0:0:0:0:0:0:1") return true
+        if (h == "10.0.2.2") return true // Android emulator host loopback
+        // IPv4 private ranges: 10/8, 172.16/12, 192.168/16, plus the
+        // link-local 169.254/16 used by some local gateways.
+        val octets = h.split('.').mapNotNull { it.toIntOrNull() }
+        if (octets.size != 4) return false
+        return when {
+            octets[0] == 10 -> true
+            octets[0] == 192 && octets[1] == 168 -> true
+            octets[0] == 172 && octets[1] in 16..31 -> true
+            octets[0] == 169 && octets[1] == 254 -> true
+            else -> false
+        }
+    }
+
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
@@ -306,8 +370,14 @@ class OpenAiSseClient(
 
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            // A streaming response can stay silent for a long time while a
+            // reasoning model thinks. A 60s read timeout aborted those
+            // replies, so SSE reads use no timeout and the overall budget is
+            // enforced by the caller instead.
+            .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .pingInterval(30, TimeUnit.SECONDS)
             .build()
     }
 }

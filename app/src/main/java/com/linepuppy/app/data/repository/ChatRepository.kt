@@ -12,7 +12,6 @@ import com.linepuppy.app.data.network.ChatStreamEvent
 import com.linepuppy.app.data.network.OpenAiSseClient
 import com.linepuppy.app.model.PuppyCharacter
 import java.text.SimpleDateFormat
-import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeout
 
 /**
  * Owns the two personas, the last six rounds of context, and the mapping from
@@ -35,7 +37,16 @@ class ChatRepository(
     },
     private val historyStore: ChatHistoryStore? = null,
 ) {
-    private val history = ArrayDeque<ChatMessage>()
+    /**
+     * The in-memory request window.
+     *
+     * This used to be a plain `ArrayDeque`, which is not thread safe. The
+     * service restores the persisted history on `Dispatchers.IO` while the
+     * chat flow commits new rounds on the main thread, so the deque could be
+     * mutated concurrently and tear its internal array. A `StateFlow` makes
+     * every read an atomic snapshot and every write a CAS update.
+     */
+    private val history = MutableStateFlow<List<ChatMessage>>(emptyList())
 
     /** Snapshot of persisted history for the settings screen. */
     fun persistedHistory(): Flow<List<ChatMessage>> =
@@ -45,12 +56,11 @@ class ChatRepository(
     suspend fun restoreHistory() {
         val store = historyStore ?: return
         val saved = store.history.first()
-        history.clear()
-        saved.takeLast(MAX_HISTORY_MESSAGES).forEach { history.addLast(it) }
+        history.value = saved.takeLast(MAX_HISTORY_MESSAGES)
     }
 
     suspend fun clearHistory() {
-        history.clear()
+        history.value = emptyList()
         historyStore?.clear()
     }
 
@@ -93,9 +103,11 @@ class ChatRepository(
         )
         // Memory mode off => stateless: only system prompt + current message.
         val memoryOn = settings.value.memoryEnabled
-        val requestMessages = ArrayList<ChatMessage>(history.size + 2)
+        // Atomic snapshot: the restore path may be writing concurrently.
+        val snapshot = history.value
+        val requestMessages = ArrayList<ChatMessage>(snapshot.size + 2)
         requestMessages.add(ChatMessage(ChatRole.SYSTEM, systemPrompt))
-        if (memoryOn) requestMessages.addAll(history)
+        if (memoryOn) requestMessages.addAll(snapshot)
         requestMessages.add(ChatMessage(ChatRole.USER, clean))
 
         val assistantText = StringBuilder()
@@ -103,41 +115,60 @@ class ChatRepository(
         var sawDone = false
         var hadError = false
 
-        client.stream(config, requestMessages).collect { event ->
-            when (event) {
-                is ChatStreamEvent.Tag -> emit(event)
-                is ChatStreamEvent.Delta -> {
-                    sawText = true
-                    assistantText.append(event.text)
-                    emit(event)
-                }
-                is ChatStreamEvent.Done -> {
-                    sawDone = true
-                    if (sawText) {
-                        commit(clean, assistantText.toString())
-                        emit(ChatStreamEvent.Done)
-                    } else {
-                        emit(
-                            ChatStreamEvent.Error(
-                                kind = ChatErrorKind.EMPTY_RESPONSE,
-                                message = friendlyError(character, ChatErrorKind.EMPTY_RESPONSE),
-                            ),
-                        )
+        // The SSE client no longer applies a read timeout, because a
+        // reasoning model can stay silent for a long time before its first
+        // token. This overall budget keeps a dead connection from hanging the
+        // chat forever.
+        try {
+            withTimeout(REQUEST_TIMEOUT_MS) {
+                client.stream(config, requestMessages).collect { event ->
+                    when (event) {
+                        is ChatStreamEvent.Tag -> emit(event)
+                        is ChatStreamEvent.Delta -> {
+                            sawText = true
+                            assistantText.append(event.text)
+                            emit(event)
+                        }
+                        is ChatStreamEvent.Done -> {
+                            sawDone = true
+                            if (sawText) {
+                                commit(clean, assistantText.toString())
+                                emit(ChatStreamEvent.Done)
+                            } else {
+                                emit(
+                                    ChatStreamEvent.Error(
+                                        kind = ChatErrorKind.EMPTY_RESPONSE,
+                                        message = friendlyError(
+                                            character,
+                                            ChatErrorKind.EMPTY_RESPONSE,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                        is ChatStreamEvent.Error -> {
+                            hadError = true
+                            emit(
+                                event.copy(
+                                    message = event.message ?: friendlyError(
+                                        character = character,
+                                        kind = event.kind,
+                                        detail = event.detail,
+                                    ),
+                                ),
+                            )
+                        }
                     }
                 }
-                is ChatStreamEvent.Error -> {
-                    hadError = true
-                    emit(
-                        event.copy(
-                            message = event.message ?: friendlyError(
-                                character = character,
-                                kind = event.kind,
-                                detail = event.detail,
-                            ),
-                        ),
-                    )
-                }
             }
+        } catch (timeout: TimeoutCancellationException) {
+            hadError = true
+            emit(
+                ChatStreamEvent.Error(
+                    kind = ChatErrorKind.TIMEOUT,
+                    message = friendlyError(character, ChatErrorKind.TIMEOUT),
+                ),
+            )
         }
 
         // Defensive: a proxy may close the stream without a [DONE] sentinel.
@@ -195,7 +226,9 @@ class ChatRepository(
         return when (character) {
             PuppyCharacter.MALTESE -> when (kind) {
                 ChatErrorKind.MISSING_API_KEY,
-                ChatErrorKind.INVALID_URL -> "哼，主人还没给我接好信号线啦，快去设置里填 API 配置！"
+                ChatErrorKind.INVALID_URL -> "哼，主人还没给我接好信号线啦，点我一下去设置里填 API 配置！"
+                ChatErrorKind.INSECURE_TRANSPORT ->
+                    "呜…这个地址没锁门（不是 https），我的小秘密会被人看见的！去设置里换成 https 吧～"
                 ChatErrorKind.UNAUTHORIZED -> "呜…钥匙好像不对，主人再检查一下 API Key 好不好？"
                 ChatErrorKind.RATE_LIMITED -> "哼哼，问得太快啦，让我喘口气再聊嘛～"
                 ChatErrorKind.TIMEOUT,
@@ -205,7 +238,9 @@ class ChatRepository(
             }
             PuppyCharacter.GOLDEN_RETRIEVER -> when (kind) {
                 ChatErrorKind.MISSING_API_KEY,
-                ChatErrorKind.INVALID_URL -> "嘿嘿…主人还没配置 API 呢，填好就能和我聊天啦～"
+                ChatErrorKind.INVALID_URL -> "嘿嘿…主人还没配置 API 呢，点我一下去设置里填好就能聊天啦～"
+                ChatErrorKind.INSECURE_TRANSPORT ->
+                    "汪…这个门没上锁（不是 https），会被别人偷看的！去设置里改一下好不好～"
                 ChatErrorKind.UNAUTHORIZED -> "呜…钥匙好像不太对，主人帮我看看好不好？"
                 ChatErrorKind.RATE_LIMITED -> "汪~ 消息太多啦，等我慢慢回你…"
                 ChatErrorKind.TIMEOUT,
@@ -220,10 +255,10 @@ class ChatRepository(
         if (assistantText.isBlank()) return
         val userMessage = ChatMessage(ChatRole.USER, userText)
         val assistantMessage = ChatMessage(ChatRole.ASSISTANT, assistantText)
-        history.addLast(userMessage)
-        history.addLast(assistantMessage)
-        while (history.size > MAX_HISTORY_MESSAGES) {
-            history.removeFirst()
+        // `update` is an atomic compare-and-set, so concurrent commits cannot
+        // interleave and lose a round.
+        history.update { current ->
+            (current + listOf(userMessage, assistantMessage)).takeLast(MAX_HISTORY_MESSAGES)
         }
         // Persist every round so "chat history" survives an app restart.
         historyStore?.appendAll(listOf(userMessage, assistantMessage))
@@ -231,6 +266,7 @@ class ChatRepository(
 
     private companion object {
         const val MAX_HISTORY_MESSAGES = 12
+        const val REQUEST_TIMEOUT_MS = 180_000L
 
         val OUTPUT_RULES = """
             回复要求：
