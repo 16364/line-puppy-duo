@@ -49,20 +49,28 @@ jobs:
       - name: Set up Gradle (with dependency cache)
         uses: gradle/actions/setup-gradle@v4
         with:
-          # The repo does not ship gradle-wrapper.jar, so provision Gradle 8.9
-          # (the version pinned in gradle-wrapper.properties) on the PATH.
-          gradle-version: '8.9'
-          validate-wrappers: false
+          # The repository ships the full Gradle wrapper (gradlew, gradlew.bat
+          # and gradle/wrapper/gradle-wrapper.jar), so the build uses the
+          # wrapper version pinned in gradle-wrapper.properties instead of a
+          # separately provisioned Gradle. The action still caches the
+          # wrapper distribution and the dependency cache.
+          validate-wrappers: true
           cache-read-only: false
 
+      - name: Make the wrapper launcher executable
+        # The repository stores gradlew with the executable bit, but a
+        # checkout on a filesystem that does not preserve it would leave the
+        # script non-executable and ./gradlew would fail.
+        run: chmod +x gradlew
+
       - name: Unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Lint
-        run: gradle :app:lintDebug --no-daemon --stacktrace
+        run: ./gradlew :app:lintDebug --no-daemon --stacktrace
 
       - name: Assemble signed release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Read version
         id: version
