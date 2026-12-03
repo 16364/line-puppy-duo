@@ -32,12 +32,6 @@ class FloatingChatInputWindow(
     private val character: PuppyCharacter,
     private val onSend: (String) -> Unit,
     private val onDismiss: () -> Unit,
-    /**
-     * Text to pre-fill. When the previous request failed the user's message
-     * used to vanish together with the input window, so it is handed back
-     * here and can be sent again.
-     */
-    private val initialText: String = "",
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -121,17 +115,10 @@ class FloatingChatInputWindow(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             background = null
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            // Multi line: a single line made long sentences impossible to
-            // write without fighting the field.
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            isSingleLine = true
+            maxLines = 1
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
-            maxLines = 3
-            setHorizontallyScrolling(false)
-            if (initialText.isNotEmpty()) {
-                setText(initialText)
-                setSelection(initialText.length)
-            }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     send()

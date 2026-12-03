@@ -6,7 +6,7 @@
     <string name="overlay_channel_description">桌宠正在桌面陪伴时显示的常驻通知</string>
     <string name="overlay_notification_title">线条小狗正在陪伴你</string>
     <string name="overlay_notification_text">轻触返回控制面板</string>
-    <string name="stop_pet">停止桌宠</string>
+    <string name="stop_pet">收起桌宠</string>
     <string name="character_maltese">马尔济斯</string>
     <string name="character_maltese_tagline">纯白 · 举黄花的小可爱</string>
     <string name="character_golden_retriever">小金毛</string>

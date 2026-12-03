@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,7 +84,6 @@ import com.linepuppy.app.ui.MainViewModel
 import com.linepuppy.app.ui.PermissionUiState
 import com.linepuppy.app.ui.StartPetResult
 import com.linepuppy.app.ui.overlay.LinePuppyView
-import com.linepuppy.app.ui.overlay.PuppyArtworkCache
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -106,9 +104,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Decode the character artwork off the main thread so the first
-        // preview card does not pay for it while the screen is opening.
-        PuppyArtworkCache.preloadAsync(applicationContext)
         setContent {
             LinePuppyTheme {
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -441,9 +436,7 @@ private fun PetActionBar(
                 Text(
                     text = when {
                         !overlayGranted -> "前往授权悬浮窗"
-                        // "收起" is also used for the edge-tab mode below, so
-                        // the stop button says what it actually does.
-                        isRunning -> "停止桌宠"
+                        isRunning -> "收起桌宠"
                         else -> "开启桌宠 · ${characterLabel(character)}"
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -483,8 +476,6 @@ private fun PetTab(
     var intervalValue by remember(settings.reminderIntervalMinutes) {
         mutableFloatStateOf(settings.reminderIntervalMinutes.toFloat())
     }
-    var showAllHistory by remember { mutableStateOf(false) }
-    var confirmClearHistory by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -493,28 +484,6 @@ private fun PetTab(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // The chat entry point is a double tap on the pet, and nothing in the
-        // app used to say so. Users configured everything and then had no
-        // idea which gesture opens the chat.
-        SectionTitle("怎么玩")
-        Card {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("桌面上的小狗支持这些操作：", style = MaterialTheme.typography.bodyMedium)
-                GestureHint("单击", "小狗卖个萌")
-                GestureHint("双击", "打开聊天框，和它说话")
-                GestureHint("长按", "呼出环形菜单：聊天 / 换伙伴 / 喂食 / 摸摸头 / 睡觉")
-                GestureHint("拖动", "换位置，松手后吸到屏幕边缘")
-                GestureHint("快速连点 5 下", "小狗会晕乎乎")
-                Text(
-                    "提示：双击要快一点，两次点击间隔在 0.6 秒内才算双击。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         SectionTitle("双角色舞台")
         PuppyCharacter.entries
             .sortedBy { if (it == settings.selectedCharacter) 0 else 1 }
@@ -598,15 +567,15 @@ private fun PetTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("贴边小窗", fontWeight = FontWeight.SemiBold)
+                    Text("收起 / 展开桌宠", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "像小窗一样贴到侧边，轻触小狗即可展开（不会停止桌宠）",
+                        "像小窗一样贴到侧边，轻触小狗即可展开",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 OutlinedButton(onClick = onToggleCollapse) {
-                    Text("切换贴边")
+                    Text("切换")
                 }
             }
         }
@@ -689,49 +658,28 @@ private fun PetTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (confirmClearHistory) {
-                        TextButton(onClick = {
-                            confirmClearHistory = false
-                            onClearHistory()
-                        }) {
-                            Text("确认清空？", color = MaterialTheme.colorScheme.error)
-                        }
-                    } else {
-                        TextButton(onClick = { confirmClearHistory = true }) {
-                            Text("清空")
-                        }
+                    TextButton(onClick = onClearHistory) {
+                        Text("清空")
                     }
                 }
                 if (chatHistory.isNotEmpty()) {
-                    // The list used to live inside its own verticalScroll
-                    // nested in the page's verticalScroll. The inner list
-                    // swallowed the gesture, so the page felt frozen while
-                    // the finger was over the history. The entries now flow
-                    // with the rest of the page instead.
-                    val visible = if (showAllHistory) {
-                        chatHistory.takeLast(40)
-                    } else {
-                        chatHistory.takeLast(5)
-                    }
-                    visible.forEach { msg ->
-                        val who = when (msg.role) {
-                            com.linepuppy.app.data.model.ChatRole.USER -> "我"
-                            com.linepuppy.app.data.model.ChatRole.ASSISTANT -> "小狗"
-                            com.linepuppy.app.data.model.ChatRole.SYSTEM -> "系统"
-                        }
-                        Text(
-                            "$who：${msg.content}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (chatHistory.size > 5) {
-                        TextButton(onClick = { showAllHistory = !showAllHistory }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        chatHistory.takeLast(20).forEach { msg ->
+                            val who = when (msg.role) {
+                                com.linepuppy.app.data.model.ChatRole.USER -> "我"
+                                com.linepuppy.app.data.model.ChatRole.ASSISTANT -> "小狗"
+                                com.linepuppy.app.data.model.ChatRole.SYSTEM -> "系统"
+                            }
                             Text(
-                                if (showAllHistory) {
-                                    "收起记录"
-                                } else {
-                                    "展开全部 ${chatHistory.size} 条"
-                                },
+                                "$who：${msg.content}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
                             )
                         }
                     }
@@ -816,13 +764,8 @@ private fun CharacterStageCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AndroidView(
-                // `animated = false`: the preview card only needs a static
-                // portrait. Running the full animation engine here started a
-                // second and third infinite frame loop, so merely leaving the
-                // settings screen open burned CPU and battery.
-                factory = { context -> LinePuppyView(context, character, animated = false) },
+                factory = { context -> LinePuppyView(context, character) },
                 update = { view -> view.setCharacter(character) },
-                onRelease = { view -> view.release() },
                 modifier = Modifier.size(118.dp),
             )
             Spacer(Modifier.width(10.dp))
@@ -1024,11 +967,8 @@ private fun ApiTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // `imePadding` must come *before* `verticalScroll`: applied after
-            // it, the inset is added inside the scrolling content and the
-            // keyboard still covers the prompt fields.
-            .imePadding()
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1078,27 +1018,20 @@ private fun ApiTab(
         )
         // v1.5.2: one-tap model presets grouped by provider.
         Text(
-            "常用模型（点击填入，会同时切换接口地址，可再手动修改）",
+            "常用模型（点击填入，可再手动修改）",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        MODEL_PRESETS.forEach { preset ->
-            Text(preset.provider, style = MaterialTheme.typography.labelMedium)
+        MODEL_PRESETS.forEach { (provider, models) ->
+            Text(provider, style = MaterialTheme.typography.labelMedium)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                preset.models.forEach { model ->
+                models.forEach { model ->
                     FilterChip(
                         selected = modelName == model,
-                        onClick = {
-                            // Fill in the model *and* the matching base URL.
-                            // Only setting the model left users with a DeepSeek
-                            // key pointing at the OpenAI host, which fails
-                            // with a confusing 404.
-                            onModelChange(model)
-                            onBaseUrlChange(preset.baseUrl)
-                        },
+                        onClick = { onModelChange(model) },
                         label = { Text(model, fontSize = 11.sp) },
                     )
                 }
@@ -1214,24 +1147,20 @@ private fun ApiTestResult(state: ConnectionTestState) {
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // On the settings screen the technical reason comes first:
-                    // the role-flavoured message is a nice touch, but it was
-                    // the only headline and it hid the actual HTTP status.
+                    Text(
+                        state.message,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
                     if (!state.technical.isNullOrBlank()) {
                         SelectionContainer {
                             Text(
                                 text = state.technical,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = .85f),
                             )
                         }
                     }
-                    Text(
-                        state.message,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
                     Text(
                         "常见原因：Base URL 未包含 /v1、模型名与服务商不匹配、或代理返回 400/404。",
                         fontSize = 11.sp,
@@ -1253,79 +1182,19 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** One row of the "how to play" card: the gesture and what it does. */
-@Composable
-private fun GestureHint(gesture: String, effect: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = gesture,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.width(96.dp),
-        )
-        Text(
-            text = effect,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-/**
- * The character name and tagline live in `strings.xml` and are referenced by
- * `PuppyCharacter`. The screen used to keep its own hard-coded copies, and
- * the two versions had drifted apart ("云朵白 · 傲娇小可爱" vs
- * "纯白 · 举黄花的小可爱").
- */
-@Composable
 private fun characterLabel(character: PuppyCharacter): String =
-    stringResource(character.labelRes)
+    if (character == PuppyCharacter.MALTESE) "马尔济斯" else "小金毛"
 
-@Composable
 private fun characterTagline(character: PuppyCharacter): String =
-    stringResource(character.taglineRes)
-/**
- * v1.5.2: common model names by provider.
- *
- * Each preset carries the base URL it belongs to. Clicking a chip fills in
- * both, because a model name without the matching host is the single most
- * common misconfiguration (a DeepSeek key sent to the OpenAI endpoint).
- */
-private data class ModelPreset(
-    val provider: String,
-    val baseUrl: String,
-    val models: List<String>,
-)
+    if (character == PuppyCharacter.MALTESE) "云朵白 · 傲娇小可爱" else "暖金 · 温柔大暖男"
 
-private val MODEL_PRESETS: List<ModelPreset> = listOf(
-    ModelPreset(
-        provider = "OpenAI",
-        baseUrl = "https://api.openai.com/v1",
-        models = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
-    ),
-    ModelPreset(
-        provider = "DeepSeek",
-        baseUrl = "https://api.deepseek.com/v1",
-        models = listOf("deepseek-chat", "deepseek-reasoner"),
-    ),
-    ModelPreset(
-        provider = "Moonshot",
-        baseUrl = "https://api.moonshot.cn/v1",
-        models = listOf("moonshot-v1-8k", "kimi-latest"),
-    ),
-    ModelPreset(
-        provider = "通义千问",
-        baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        models = listOf("qwen-plus", "qwen-turbo"),
-    ),
-    ModelPreset(
-        provider = "Ollama（本机，无需 Key）",
-        baseUrl = "http://127.0.0.1:11434/v1",
-        models = listOf("llama3.2", "qwen2.5"),
-    ),
+// v1.5.2: common model names by provider (display label -> list of models).
+private val MODEL_PRESETS: List<Pair<String, List<String>>> = listOf(
+    "OpenAI" to listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
+    "DeepSeek" to listOf("deepseek-chat", "deepseek-reasoner"),
+    "Moonshot" to listOf("moonshot-v1-8k", "kimi-latest"),
+    "通义千问" to listOf("qwen-plus", "qwen-turbo"),
+    "Ollama" to listOf("llama3.2", "qwen2.5"),
 )
 
 private val LinePuppyColors = lightColorScheme(

@@ -18,15 +18,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
-
-// The radial menu is painted on a Canvas, so a screen reader finds no nodes
-// to announce. These strings are at least surfaced when the menu opens.
-private const val RADIAL_MENU_DESCRIPTION = "小狗快捷菜单"
-private const val RADIAL_MENU_ANNOUNCEMENT =
-    "小狗快捷菜单：和我聊天、切换伙伴、喂食骨头、摸摸头、睡觉或唤醒、收起贴边"
 
 class RadialMenuOverlay(
     private val context: Context,
@@ -82,10 +74,6 @@ class RadialMenuOverlay(
         isShowing = true
         menu.alpha = 0f
         menu.animate().alpha(1f).setDuration(140L).start()
-        // The menu is painted on a Canvas, so a screen reader has nothing to
-        // announce on its own. At least tell the user which gestures the menu
-        // offers instead of leaving them in silence.
-        menu.announceForAccessibility(RADIAL_MENU_ANNOUNCEMENT)
     }
 
     fun dismiss() {
@@ -150,12 +138,6 @@ private class RadialMenuView(
         RadialMenuOverlay.Action.COLLAPSE,
     )
 
-    init {
-        contentDescription = RADIAL_MENU_DESCRIPTION
-        isFocusable = true
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
     private val buttonX = FloatArray(BUTTON_COUNT)
     private val buttonY = FloatArray(BUTTON_COUNT)
     private val labelY = FloatArray(BUTTON_COUNT)
@@ -203,49 +185,17 @@ private class RadialMenuView(
             direction = -PI.toFloat() / 2f
         }
 
-        // Place the six buttons on the orbit first, then move the whole fan
-        // into the safe area. Clamping each button individually pushed them
-        // on top of each other near the screen edges, so the circles
-        // overlapped and their labels became unreadable.
-        val rawX = FloatArray(BUTTON_COUNT)
-        val rawY = FloatArray(BUTTON_COUNT)
-        var minRawX = Float.MAX_VALUE
-        var maxRawX = -Float.MAX_VALUE
-        var minRawY = Float.MAX_VALUE
-        var maxRawY = -Float.MAX_VALUE
         for (index in 0 until BUTTON_COUNT) {
+            // Six 52dp buttons around the orbit; center the fan on direction.
             val angle = direction + (index - 2.5f) * (PI.toFloat() / 5f)
-            rawX[index] = menuCenterX + cos(angle) * orbitRadius
-            rawY[index] = menuCenterY + sin(angle) * orbitRadius
-            minRawX = min(minRawX, rawX[index])
-            maxRawX = max(maxRawX, rawX[index])
-            minRawY = min(minRawY, rawY[index])
-            maxRawY = max(maxRawY, rawY[index])
-        }
-
-        val leftLimit = margin + buttonRadius
-        val rightLimit = w - margin - buttonRadius
-        val topLimit = statusBar + margin + buttonRadius
-        val bottomLimit = h - navBar - margin - buttonRadius
-
-        var shiftX = 0f
-        var shiftY = 0f
-        if (minRawX < leftLimit) {
-            shiftX = leftLimit - minRawX
-        } else if (maxRawX > rightLimit) {
-            shiftX = rightLimit - maxRawX
-        }
-        if (minRawY < topLimit) {
-            shiftY = topLimit - minRawY
-        } else if (maxRawY > bottomLimit) {
-            shiftY = bottomLimit - maxRawY
-        }
-
-        menuCenterX += shiftX
-        menuCenterY += shiftY
-        for (index in 0 until BUTTON_COUNT) {
-            buttonX[index] = rawX[index] + shiftX
-            buttonY[index] = rawY[index] + shiftY
+            buttonX[index] = (menuCenterX + cos(angle) * orbitRadius).coerceIn(
+                margin + buttonRadius,
+                w - margin - buttonRadius,
+            )
+            buttonY[index] = (menuCenterY + sin(angle) * orbitRadius).coerceIn(
+                statusBar + margin + buttonRadius,
+                h - navBar - margin - buttonRadius,
+            )
             labelY[index] = (buttonY[index] + buttonRadius + dp(15f)).coerceAtMost(
                 h - navBar - dp(6f),
             )

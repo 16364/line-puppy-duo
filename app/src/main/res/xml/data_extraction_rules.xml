@@ -1,71 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    Backup / transfer rules for Android 12+ (API 31+).
-
-    The previous version of this file only had
-        <include domain="sharedpref" path="." />
-    but this app does not use SharedPreferences at all - every setting lives in
-    a DataStore file inside the app's files directory. The result was an
-    effectively EMPTY backup: switching phones lost the settings and the chat
-    history.
-
-    This file is now an explicit allow-list per backup destination.
-
-    The <exclude> entries are deliberately redundant with the allow-list
-    below: they are defence in depth, so that widening the allow-list later
-    can never silently start shipping the encrypted secret or the private
-    chat history. Lint flags redundant excludes as "not in an included
-    path", hence the targeted suppression.
--->
-<data-extraction-rules xmlns:tools="http://schemas.android.com/tools">
-
-    <!--
-        Cloud backup (Google Drive / Android Backup).
-        Only the ordinary, non-secret settings are uploaded.
-    -->
+<data-extraction-rules>
     <cloud-backup>
-        <include domain="file" path="datastore/pet_settings.preferences_pb" />
-
-        <!-- Keystore-encrypted secrets: the AES key never leaves the device,
-             so a restored ciphertext would be undecryptable garbage. -->
-        <exclude
-            domain="file"
-            path="datastore/pet_secret.preferences_pb"
-            tools:ignore="FullBackupContent" />
-
-        <!-- Private conversation history stays on the device. -->
-        <exclude
-            domain="file"
-            path="datastore/chat_history.preferences_pb"
-            tools:ignore="FullBackupContent" />
-
-        <!-- This app does not use SharedPreferences. -->
-        <exclude
-            domain="sharedpref"
-            path="."
-            tools:ignore="FullBackupContent" />
+        <include domain="sharedpref" path="." />
     </cloud-backup>
-
-    <!--
-        Device-to-device transfer (new phone / new tablet).
-        The chat history is carried over on purpose: the user explicitly wants
-        the conversations to survive a device migration.
-    -->
     <device-transfer>
-        <include domain="file" path="datastore/pet_settings.preferences_pb" />
-        <include domain="file" path="datastore/chat_history.preferences_pb" />
-
-        <!-- Secrets are never transferred: the Keystore key is bound to the
-             old device and the ciphertext would be useless there. -->
-        <exclude
-            domain="file"
-            path="datastore/pet_secret.preferences_pb"
-            tools:ignore="FullBackupContent" />
-
-        <!-- This app does not use SharedPreferences. -->
-        <exclude
-            domain="sharedpref"
-            path="."
-            tools:ignore="FullBackupContent" />
+        <include domain="sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>

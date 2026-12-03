@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -68,13 +67,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _permissionState = MutableStateFlow(readPermissions())
     val permissionState: StateFlow<PermissionUiState> = _permissionState.asStateFlow()
 
-    val settings: StateFlow<AppSettings> = settingsDataStore.settings
-        .onEach { _settingsLoaded.value = true }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = AppSettings(),
-        )
+    val settings: StateFlow<AppSettings> = settingsDataStore.settings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = AppSettings(),
+    )
 
     val isPetRunning: StateFlow<Boolean> = PetOverlayRuntime.isRunning
 
@@ -87,13 +84,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _connectionTest = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
     val connectionTest: StateFlow<ConnectionTestState> = _connectionTest.asStateFlow()
-
-    /**
-     * True once the persisted settings have actually been read. Before that
-     * [settings] only holds the built-in defaults.
-     */
-    private val _settingsLoaded = MutableStateFlow(false)
-    val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
 
     fun refreshPermissions() {
         _permissionState.value = readPermissions()
@@ -273,16 +263,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshPermissions()
             return StartPetResult.NeedsOverlayPermission
         }
-        // `settings` is seeded with the default character and only picks up
-        // the persisted one after the DataStore read completes. Starting the
-        // pet before that happened launched the wrong character, which is a
-        // "my setting did not apply" bug that is very hard to reproduce.
-        val selected = settings.value.selectedCharacter
-        if (!settingsLoaded.value) {
-            return StartPetResult.Failed("设置还在加载，请稍候再试一次。")
-        }
         return try {
-            PetOverlayService.start(appContext, selected)
+            PetOverlayService.start(appContext, settings.value.selectedCharacter)
             StartPetResult.Started
         } catch (exception: SecurityException) {
             StartPetResult.Failed("系统拒绝了悬浮窗服务：${exception.message.orEmpty()}")
