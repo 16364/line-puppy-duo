@@ -1,7 +1,10 @@
 package com.linepuppy.app
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -15,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -272,6 +281,11 @@ private fun MainPanel(
                     onClick = { tab = 1 },
                     text = { Text("API 配置") },
                 )
+                Tab(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    text = { Text("关于") },
+                )
             }
             Box(modifier = Modifier.weight(1f)) {
                 when (tab) {
@@ -295,7 +309,7 @@ private fun MainPanel(
                         onRequestNotification = onRequestNotification,
                         onOpenApi = { tab = 1 },
                     )
-                    else -> ApiTab(
+                    1 -> ApiTab(
                         baseUrl = baseUrl,
                         apiKey = apiKey,
                         modelName = modelName,
@@ -330,6 +344,8 @@ private fun MainPanel(
                             )
                         },
                     )
+
+                    2 -> AboutTab()
                 }
             }
         }
@@ -789,6 +805,7 @@ private fun PetTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CharacterStageCard(
     character: PuppyCharacter,
@@ -809,49 +826,132 @@ private fun CharacterStageCard(
             null
         },
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AndroidView(
-                // `animated = false`: the preview card only needs a static
-                // portrait. Running the full animation engine here started a
-                // second and third infinite frame loop, so merely leaving the
-                // settings screen open burned CPU and battery.
-                factory = { context -> LinePuppyView(context, character, animated = false) },
-                update = { view -> view.setCharacter(character) },
-                onRelease = { view -> view.release() },
-                modifier = Modifier.size(118.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = characterLabel(character),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AndroidView(
+                    // `animated = false`: the preview card only needs a static
+                    // portrait. Running the full animation engine here started
+                    // a second and third infinite frame loop, so merely leaving
+                    // the settings screen open burned CPU and battery.
+                    factory = { context -> LinePuppyView(context, character, animated = false) },
+                    update = { view -> view.setCharacter(character) },
+                    onRelease = { view -> view.release() },
+                    modifier = Modifier.size(96.dp),
                 )
-                Text(
-                    text = characterTagline(character),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF5C5650),
-                )
-                Spacer(Modifier.height(8.dp))
-                if (selected) {
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "当前出战",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        text = characterLabel(character),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
+                    Text(
+                        text = characterTagline(character),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF5C5650),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // Personality keywords: the fastest way to tell the two
+                    // dogs apart before switching.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        character.traitRes.forEach { trait ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = .75f),
+                            ) {
+                                Text(
+                                    text = stringResource(trait),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The one line that actually introduces the character.
+            Text(
+                text = stringResource(character.personaRes),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selected) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "当前出战",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 } else {
                     OutlinedButton(onClick = onSelect) {
                         Text("切换出战")
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "点击后桌面上的小狗立即同步",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF7A736C),
+                )
             }
         }
+    }
+}
+
+/** One labelled line inside the character card. */
+@Composable
+private fun InfoRow(icon: String, text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = icon,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.width(18.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF4A4540),
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -1287,6 +1387,247 @@ private fun characterLabel(character: PuppyCharacter): String =
 @Composable
 private fun characterTagline(character: PuppyCharacter): String =
     stringResource(character.taglineRes)
+
+/**
+ * The introduction tab: what the app is, what the pet can do, and the
+ * credits and privacy notes that used to live only in the README.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AboutTab() {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Hero: the app icon, the name and what it is.
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1E3)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(R.string.about_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF4A4540),
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = .8f),
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.about_version)} ${BuildConfig.VERSION_NAME} " +
+                            "(${BuildConfig.VERSION_CODE})",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
+        // The two characters at a glance, with the details that make each
+        // one a character rather than a picture.
+        SectionTitle(stringResource(R.string.about_characters))
+        PuppyCharacter.entries.forEach { character ->
+            CharacterProfileCard(character)
+        }
+
+        // What the pet can do.
+        SectionTitle(stringResource(R.string.about_abilities))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                listOf(
+                    R.string.about_ability_1,
+                    R.string.about_ability_2,
+                    R.string.about_ability_3,
+                    R.string.about_ability_4,
+                    R.string.about_ability_5,
+                ).forEach { ability ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = "·",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.width(14.dp),
+                        )
+                        Text(
+                            text = stringResource(ability),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF4A4540),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Privacy, credits and the licence.
+        AboutBlock(
+            title = stringResource(R.string.about_privacy_title),
+            body = stringResource(R.string.about_privacy),
+        )
+        AboutBlock(
+            title = stringResource(R.string.about_credit_title),
+            body = stringResource(R.string.about_credit),
+        )
+        AboutBlock(
+            title = stringResource(R.string.about_license_title),
+            body = stringResource(R.string.about_license),
+        )
+
+        OutlinedButton(
+            onClick = { openSourceUrl(context) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.about_source))
+        }
+
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * The full introduction of one character: portrait, personality, signature
+ * move, what it likes and how it talks.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CharacterProfileCard(character: PuppyCharacter) {
+    val background = when (character) {
+        PuppyCharacter.MALTESE -> Color(0xFFEAF1FF)
+        PuppyCharacter.GOLDEN_RETRIEVER -> Color(0xFFFFF0D8)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AndroidView(
+                    factory = { context ->
+                        LinePuppyView(context, character, animated = false)
+                    },
+                    update = { view -> view.setCharacter(character) },
+                    onRelease = { view -> view.release() },
+                    modifier = Modifier.size(84.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = characterLabel(character),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = characterTagline(character),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF5C5650),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        character.traitRes.forEach { trait ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = .75f),
+                            ) {
+                                Text(
+                                    text = stringResource(trait),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(character.personaRes),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+
+            InfoRow(icon = "★", text = stringResource(character.signatureRes))
+            InfoRow(icon = "♥", text = stringResource(character.likeRes))
+            InfoRow(icon = "♪", text = stringResource(character.voiceRes))
+        }
+    }
+}
+
+/** A titled paragraph, used for the privacy / credits / licence notes. */
+@Composable
+private fun AboutBlock(title: String, body: String) {    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF4A4540),
+            )
+        }
+    }
+}
+
+private fun openSourceUrl(context: Context) {
+    val intent = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("https://github.com/16364/line-puppy-duo"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching {
+        context.startActivity(intent)
+    }
+}
 /**
  * v1.5.2: common model names by provider.
  *

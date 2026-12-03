@@ -13,6 +13,42 @@
     <string name="character_golden_retriever_tagline">奶油色 · 举双心的温柔暖男</string>
     <string name="current_character">当前出战</string>
     <string name="character_switch_hint">切换后桌面上的小狗会立即同步</string>
+
+    <!-- Character introductions -->
+    <string name="character_maltese_persona">率真活泼的小傲娇，最爱比心和粘着主人</string>
+    <string name="character_maltese_traits">活泼</string>
+    <string name="character_maltese_trait_2">傲娇</string>
+    <string name="character_maltese_trait_3">爱撒娇</string>
+    <string name="character_maltese_signature">招牌动作 · 双手抱起珊瑚红大爱心</string>
+    <string name="character_maltese_like">喜欢和主人贴贴，偶尔也会提一提好朋友小金毛</string>
+    <string name="character_maltese_voice">语气俏皮爱撒娇，常说「汪呜！」「哼哼~」「比心！」</string>
+
+    <string name="character_golden_persona">温顺敦厚的大暖男，天然呆但包容力满分</string>
+    <string name="character_golden_traits">温柔</string>
+    <string name="character_golden_trait_2">天然呆</string>
+    <string name="character_golden_trait_3">暖男</string>
+    <string name="character_golden_signature">招牌动作 · 单手举起粉玫瑰</string>
+    <string name="character_golden_like">喜欢默默陪在主人身边，主人累的时候给你暖心蹭蹭</string>
+    <string name="character_golden_voice">语气温暖真诚，常说「汪~」「嘿嘿」「贴贴~」</string>
+
+    <!-- About -->
+    <string name="about_title">关于线条小狗</string>
+    <string name="about_intro">一只住在手机桌面上的线条小狗。支持悬浮互动、9 种以上动画动作，并可以接入任意 OpenAI 兼容大模型陪你聊天。</string>
+    <string name="about_version">版本</string>
+    <string name="about_abilities">它能做的事</string>
+    <string name="about_characters">两位小伙伴</string>
+    <string name="about_ability_1">单击卖萌、双击聊天、长按呼出快捷菜单</string>
+    <string name="about_ability_2">拖到任意位置，松手自动吸附屏幕边缘</string>
+    <string name="about_ability_3">空闲时自主待机、漫步，深夜更容易睡着</string>
+    <string name="about_ability_4">定时提醒你休息，电量过低时主动关心你</string>
+    <string name="about_ability_5">接入大模型后变成会聊天、会撒娇的小伙伴</string>
+    <string name="about_privacy_title">隐私</string>
+    <string name="about_privacy">API Key 使用 Android Keystore 加密后保存在本机，不会明文落盘，也不会随备份迁移。聊天记录只保存在你的设备上，只有你配置的大模型接口才会收到对话内容。</string>
+    <string name="about_credit_title">角色形象</string>
+    <string name="about_credit">角色原型来自韩国插画师 moonlab_studio 的「线条小狗」。本项目为个人学习 / 同人作品，商标与角色版权归原作者所有。</string>
+    <string name="about_license_title">开源许可</string>
+    <string name="about_license">MIT License，源码公开于 GitHub。</string>
+    <string name="about_source">查看源码</string>
     <string name="reminder_channel_name">小狗定时提醒</string>
     <string name="reminder_channel_description">小狗按设定间隔发来的关心提醒</string>
     <string name="reminder_notification_title">小狗来喊你啦 ♡</string>
