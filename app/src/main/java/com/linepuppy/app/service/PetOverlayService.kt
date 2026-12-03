@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -36,6 +37,7 @@ import com.linepuppy.app.overlay.OverlayGeometry
 import com.linepuppy.app.overlay.OverlayPermission
 import com.linepuppy.app.overlay.PetOverlayRuntime
 import com.linepuppy.app.overlay.PetTouchController
+import com.linepuppy.app.overlay.TapStateMachine
 import com.linepuppy.app.ui.overlay.FloatingChatInputWindow
 import com.linepuppy.app.ui.overlay.LinePuppyView
 import com.linepuppy.app.ui.overlay.RadialMenuOverlay
@@ -44,6 +46,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,13 +87,24 @@ class PetOverlayService : Service() {
     private var lastDragX = 0
     private var lastDragY = 0
 
-    private val rapidTapTimes = LongArray(6)
-    private var rapidTapCursor = 0
+    private val tapStateMachine = TapStateMachine()
     private var pendingSingleTap: Runnable? = null
-    private var lastTapUpMs = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * A desktop pet must never take the whole app down. `SupervisorJob` only
+     * isolates sibling coroutines from each other, it does not swallow
+     * exceptions: an uncaught failure inside `serviceScope` would otherwise
+     * reach the default uncaught-exception handler and kill the process.
+     */
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, throwable ->
+                Log.e(TAG, "uncaught exception in overlay service scope", throwable)
+                stopSelf()
+            },
+    )
     private val settingsState = MutableStateFlow(AppSettings())
 
     private lateinit var settingsDataStore: SettingsDataStore
@@ -106,6 +120,9 @@ class PetOverlayService : Service() {
     private var bubbleAttached = false
     private var bubbleHideRunnable: Runnable? = null
     private var bubbleGeneration = 0
+    private var bubblePositionScheduled = false
+    private var hasGreetedOnce = false
+    private var chatDraft = ""
     private var chatJob: Job? = null
     private var chatRequestId = 0
     private var inputWindow: FloatingChatInputWindow? = null
@@ -344,59 +361,46 @@ class PetOverlayService : Service() {
         lastInteractionMs = now
         stopWalking()
 
-        val gap = now - lastTapUpMs
-        if (lastTapUpMs > 0L && gap <= DOUBLE_TAP_GAP_MS) {
-            pendingSingleTap?.let(mainHandler::removeCallbacks)
-            pendingSingleTap = null
-            lastTapUpMs = 0L
-            resetRapidTaps()
-            openChatInput()
-            return
-        }
+        when (tapStateMachine.onTap(now)) {
+            TapStateMachine.Event.Dizzy -> {
+                // The burst threshold was reached: cancel any pending single
+                // tap and play the dizzy reaction.
+                pendingSingleTap?.let(mainHandler::removeCallbacks)
+                pendingSingleTap = null
+                view.playState(PuppyState.DIZZY, 3000L)
+                return
+            }
 
-        lastTapUpMs = now
-        rapidTapTimes[rapidTapCursor % rapidTapTimes.size] = now
-        rapidTapCursor++
-        val rapidTaps = countRapidTaps()
-        if (rapidTaps >= RAPID_TAP_COUNT) {
-            resetRapidTaps()
-            lastTapUpMs = 0L
-            view.playState(PuppyState.DIZZY, 3000L)
-            return
-        }
+            TapStateMachine.Event.Pending -> {
+                // Hold the action until the tap stream goes quiet, so that a
+                // double tap and an N-tap burst can be told apart.
+                pendingSingleTap?.let(mainHandler::removeCallbacks)
+                val action = Runnable {
+                    pendingSingleTap = null
+                    when (tapStateMachine.onSettle(SystemClock.uptimeMillis())) {
+                        TapStateMachine.Event.DoubleTap -> openChatInput()
+                        TapStateMachine.Event.SingleTap -> {
+                            if (!isAdded) return@Runnable
+                            view.playTapReaction()
+                            showLocalPhrase(PhraseCategory.HEAD_PAT)
+                        }
 
-        pendingSingleTap?.let(mainHandler::removeCallbacks)
-        val action = Runnable {
-            pendingSingleTap = null
-            lastTapUpMs = 0L
-            resetRapidTaps()
-            if (!isAdded) return@Runnable
-            view.playTapReaction()
-            showLocalPhrase(PhraseCategory.HEAD_PAT)
+                        else -> Unit
+                    }
+                }
+                pendingSingleTap = action
+                mainHandler.postDelayed(action, TAP_SETTLE_MS)
+            }
+
+            else -> Unit
         }
-        pendingSingleTap = action
-        mainHandler.postDelayed(action, TAP_SETTLE_MS)
     }
 
-    private fun countRapidTaps(): Int {
-        val now = SystemClock.uptimeMillis()
-        var count = 0
-        for (tapTime in rapidTapTimes) {
-            if (tapTime > 0L && now - tapTime <= RAPID_TAP_WINDOW_MS) count++
-        }
-        return count
-    }
-
-    private fun resetRapidTaps() {
-        rapidTapTimes.fill(0L)
-        rapidTapCursor = 0
-    }
-
+    /** Drop any in-flight tap so a pending reaction cannot fire later. */
     private fun cancelPendingTaps() {
         pendingSingleTap?.let(mainHandler::removeCallbacks)
         pendingSingleTap = null
-        lastTapUpMs = 0L
-        resetRapidTaps()
+        tapStateMachine.reset()
     }
 
     // ---------------------------------------------------------------
@@ -710,14 +714,18 @@ class PetOverlayService : Service() {
         val view = petVisual ?: return
         val params = windowParams ?: return
         walkJob?.cancel()
-        val screenWidth = resources.displayMetrics.widthPixels
+        val metrics = resources.displayMetrics
+        val screenWidth = metrics.widthPixels
         walkDirection = if (params.x + params.width / 2 < screenWidth / 2) 1 else -1
         view.setFacingLeft(walkDirection < 0)
         walkJob = serviceScope.launch {
-            val step = (WALK_STEP_DP * resources.displayMetrics.density).roundToInt()
+            // One step per frame at the walk tick rate. The step is scaled up
+            // to match: a 16ms tick moved less than a pixel, which cost a
+            // WindowManager binder transaction for no visible gain.
+            val step = (WALK_STEP_DP * metrics.density).roundToInt()
                 .coerceAtLeast(1)
             while (isActive && view.currentState == PuppyState.WALK) {
-                val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+                val maxX = (metrics.widthPixels - params.width).coerceAtLeast(0)
                 if (maxX <= 0) {
                     delay(500L)
                     continue
@@ -734,7 +742,7 @@ class PetOverlayService : Service() {
                 }
                 params.x = nextX
                 safelyUpdateWindow()
-                delay(FRAME_DELAY_MS)
+                delay(WALK_FRAME_DELAY_MS)
             }
         }
     }
@@ -753,7 +761,16 @@ class PetOverlayService : Service() {
             if (isAdded && bubbleView == null && inputWindow?.isShowing != true &&
                 chatJob?.isActive != true
             ) {
-                showLocalPhrase(PhraseCategory.GREETING)
+                if (!hasGreetedOnce) {
+                    // The chat is opened by a double tap, and nothing in the
+                    // app said so. The very first bubble is the one place
+                    // the user is guaranteed to read, so it explains the
+                    // gesture instead of a random greeting.
+                    hasGreetedOnce = true
+                    showBubble(FIRST_GREETING_HINT, streaming = false)
+                } else {
+                    showLocalPhrase(PhraseCategory.GREETING)
+                }
             }
         }, GREETING_DELAY_MS)
     }
@@ -786,7 +803,12 @@ class PetOverlayService : Service() {
         val view = SpeechBubbleView(this)
         view.onBubbleClick = {
             interruptChat()
+            // Tapping the bubble used to only dismiss it. When the reply was
+            // an error ("you have not configured the API yet") the user was
+            // left with no way to reach the settings page, so the bubble now
+            // opens the app instead of vanishing silently.
             hideBubble(true)
+            openSettings()
         }
         view.onContentSizeChanged = { updateBubblePosition() }
         view.onStreamingComplete = {
@@ -828,7 +850,25 @@ class PetOverlayService : Service() {
         }
     }
 
+    /**
+     * Reposition the bubble, coalesced to at most one update per frame.
+     *
+     * Repositioning means a full measure of the bubble view (text layout
+     * included) plus a WindowManager transaction. During streaming that used
+     * to happen up to 88 times per second -- the 26ms typewriter tick *and*
+     * every SSE delta each triggered it -- which made the bubble jitter and
+     * the whole UI stutter. Now the requests collapse into one per frame.
+     */
     private fun updateBubblePosition() {
+        if (bubblePositionScheduled) return
+        bubblePositionScheduled = true
+        mainHandler.postDelayed({
+            bubblePositionScheduled = false
+            applyBubblePosition()
+        }, BUBBLE_POSITION_THROTTLE_MS)
+    }
+
+    private fun applyBubblePosition() {
         if (!bubbleVisible) return
         val bubble = bubbleView ?: return
         val params = bubbleParams ?: return
@@ -930,6 +970,7 @@ class PetOverlayService : Service() {
             character = currentCharacter,
             onSend = { text -> sendChat(text) },
             onDismiss = { inputWindow = null },
+            initialText = chatDraft,
         )
         inputWindow = window
         window.show()
@@ -940,6 +981,11 @@ class PetOverlayService : Service() {
         val character = currentCharacter
         val clean = text.trim()
         if (clean.isEmpty()) return
+
+        // Keep the message as a draft. If the request fails, the input window
+        // is gone by then, so without this the user would have to retype
+        // everything from scratch.
+        chatDraft = clean
 
         interruptChat()
         chatRequestId++
@@ -961,6 +1007,9 @@ class PetOverlayService : Service() {
                             updateBubblePosition()
                         }
                         is ChatStreamEvent.Done -> {
+                            // The round succeeded, so the draft is no longer
+                            // needed.
+                            chatDraft = ""
                             bubbleView?.finishStreaming()
                         }
                         is ChatStreamEvent.Error -> {
@@ -1113,10 +1162,14 @@ class PetOverlayService : Service() {
             collapsedSizePx = (COLLAPSED_SIZE_DP * density).roundToInt()
             collapsedX = params.x
             collapsedY = params.y
+            // Decide the side from the *current* size, before the window is
+            // shrunk to the tab size. Using the already-shrunk width would
+            // shift the decision boundary and make the pet jump to the
+            // opposite edge.
+            val onLeft = params.x + params.width / 2 < screenWidth / 2
             params.width = collapsedSizePx
             params.height = collapsedSizePx
             // Park it flush against the nearest vertical edge, mid-screen.
-            val onLeft = params.x + params.width / 2 < screenWidth / 2
             params.x = if (onLeft) 0 else (screenWidth - collapsedSizePx).coerceAtLeast(0)
             params.y = (screenHeight / 2 - collapsedSizePx / 2).coerceAtLeast(0)
         } else {
@@ -1146,6 +1199,14 @@ class PetOverlayService : Service() {
             windowManager.updateViewLayout(view, params)
         } catch (_: IllegalArgumentException) {
             // View was removed while an input event was in flight.
+        } catch (_: WindowManager.BadTokenException) {
+            // The overlay permission was revoked (or the window was destroyed)
+            // while an input event or a settings update was in flight.
+            // BadTokenException extends RuntimeException, so without this branch
+            // it would escape into the service scope and kill the app.
+            Log.w(TAG, "overlay token revoked, stopping overlay service")
+            stopSelf()
+            return
         }
         if (bubbleVisible) updateBubblePosition()
     }
@@ -1203,6 +1264,7 @@ class PetOverlayService : Service() {
     }
 
     companion object {
+        private const val TAG = "PetOverlayService"
         private const val NOTIFICATION_CHANNEL_ID = "line_puppy_overlay"
         private const val NOTIFICATION_ID = 17001
         private const val REQUEST_STOP = 17002
@@ -1220,16 +1282,16 @@ class PetOverlayService : Service() {
         private const val REMINDER_NOTIFICATION_ID = 17003
         private const val REQUEST_REMINDER = 17004
         private const val FRAME_DELAY_MS = 16L
-        private const val WALK_STEP_DP = .45f
-        private const val RAPID_TAP_WINDOW_MS = 2000L
-        private const val RAPID_TAP_COUNT = 5
-        private const val DOUBLE_TAP_GAP_MS = 420L
-        private const val TAP_SETTLE_MS = 330L
+        private const val WALK_FRAME_DELAY_MS = 50L
+        private const val WALK_STEP_DP = 1.2f
+        private const val TAP_SETTLE_MS = 260L
         private const val IDLE_THRESHOLD_MS = 30_000L
         private const val BUBBLE_MAX_WIDTH_DP = 210
+        private const val BUBBLE_POSITION_THROTTLE_MS = 16L
         private const val BUBBLE_HOLD_MS = 5000L
         private const val BUBBLE_FADE_MS = 180L
         private const val GREETING_DELAY_MS = 1200L
+        private const val FIRST_GREETING_HINT = "双击我，和我说说话～"
         private const val LOW_BATTERY_REMINDER_GAP_MS = 5L * 60L * 1000L
 
         fun start(context: Context, character: PuppyCharacter) {

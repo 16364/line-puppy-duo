@@ -113,9 +113,32 @@ def main():
 
     # The local parent must exist on the remote, otherwise the API cannot
     # attach the new commit to the branch history.
-    if api("GET", f"/repos/{owner}/{repo}/git/commits/{parent}", allow_404=True) is None:
-        raise SystemExit(f"parent {parent} is NOT on the remote - cannot fast-forward")
-    print(f"parent {parent} present on remote: yes")
+    #
+    # A commit recreated through the API never has the same SHA as the local
+    # one (the author/committer timestamps are re-encoded), so after the
+    # first API push the local parent is missing upstream even though the
+    # content is identical. In that case the remote head becomes the parent
+    # and the diff is computed against the *remote* tree, so the new commit
+    # carries the whole difference instead of just the last commit.
+    local_parent = api(
+        "GET", f"/repos/{owner}/{repo}/git/commits/{parent}", allow_404=True
+    )
+    diff_base = f"{LOCAL_REF}^"
+    if local_parent is None:
+        # The remote head has to be a local object for `git diff` to work
+        # against it. Fetching uses GET, which this network allows.
+        subprocess.run(
+            ["git", "-C", REPO_ROOT, "fetch", "origin", BRANCH],
+            capture_output=True,
+            check=False,
+        )
+        diff_base = remote_head
+        print(
+            f"local parent {parent[:10]} was recreated upstream; "
+            f"diffing against the remote head {remote_head[:10]} instead"
+        )
+    else:
+        print(f"parent {parent[:10]} present on remote: yes")
 
     # --- upload blobs -------------------------------------------------
     # Deleting a path that is already gone from the base tree makes the
@@ -129,7 +152,7 @@ def main():
     }
 
     entries = []
-    changed = git("diff", "--name-status", f"{LOCAL_REF}^", LOCAL_REF).splitlines()
+    changed = git("diff", "--name-status", diff_base, LOCAL_REF).splitlines()
     for line in changed:
         status, path = line.split("\t", 1)
         if status == "D":

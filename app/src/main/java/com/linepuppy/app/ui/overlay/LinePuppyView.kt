@@ -1,6 +1,5 @@
 package com.linepuppy.app.ui.overlay
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -10,8 +9,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import com.linepuppy.app.model.PuppyCharacter
 import com.linepuppy.app.model.PuppyPalette
@@ -22,6 +21,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -35,6 +35,19 @@ import kotlin.random.Random
  * onDraw stays allocation-free: every Paint / Path / RectF and array is
  * preallocated.
  *
+ * v1.6.0 渲染性能优化（帧循环）：
+ * - 驱动方式从 `ValueAnimator` 换成 [Choreographer.postFrameCallback]。
+ *   ValueAnimator 受系统「移除动画」无障碍开关和 `ANIMATOR_DURATION_SCALE`
+ *   影响，而且直接跟着屏幕刷新率跑（120Hz 机型就是 120fps）。
+ * - **按状态降频**：IDLE / SLEEP 目标 30fps（≈33ms 一帧），其余状态 60fps。
+ *   降频只改变采样频率：动画本身用 `timeSec` 累积真实时间，节奏完全不变。
+ * - **按需重绘**：tick() 会判断这一帧是否真的有可见变化，没有就跳过
+ *   `invalidate()`，省掉一次无意义的绘制。
+ * - **生命周期启停**：窗口不可见（`onWindowVisibilityChanged` /
+ *   `onVisibilityAggregated`）时停止帧回调，可见时恢复；也可以用
+ *   [setAnimating] 显式开关。构造参数 `animated = false` 用于设置页的
+ *   角色预览卡：只画一张静止的 IDLE 首帧，完全不跑帧循环。
+ *
  * The View is 140dp square; the dog is drawn in a 140-unit design space with
  * its ground line at y=126. The top ~34 units are reserved for raised props,
  * Zzz, notes and hearts so WindowManager never clips them.
@@ -43,6 +56,13 @@ import kotlin.random.Random
 class LinePuppyView(
     context: Context,
     initialCharacter: PuppyCharacter = PuppyCharacter.MALTESE,
+    /**
+     * false 时**不启动帧循环**：`onAttachedToWindow` 不会 post 任何帧回调，
+     * `onDraw` 仍然会画出一张正确的静态帧（IDLE 状态的第 0 帧）。
+     *
+     * 设置页的两张角色预览卡用这个参数，省掉两个满帧跑的动画实例。
+     */
+    animated: Boolean = true,
 ) : View(context), PetVisualSurface {
 
     var onStateChanged: ((PuppyState) -> Unit)? = null
@@ -55,6 +75,10 @@ class LinePuppyView(
 
     val isSwitching: Boolean
         get() = poofActive
+
+    /** 当前是否允许跑动画（构造参数与 [setAnimating] 的合流结果）。 */
+    val isAnimating: Boolean
+        get() = animatingEnabled
 
     private var currentCharacter = initialCharacter
     private var state = PuppyState.IDLE
@@ -79,16 +103,18 @@ class LinePuppyView(
     private var blinkNextMs = 0L
     private var lastFrameMs = 0L
     private var timeSec = 0f
-    private var unit = 1f
+    /** 每个设计单位对应多少物理像素（onSizeChanged / onDraw 里更新）。 */
+    private var unit = 0f
     // Artwork comes straight from the original reference PNGs (cut out to
-    // transparent); the animation ticker below is unchanged.
-    private val rigRenderer = PuppyBitmapRenderer(context)
+    // transparent); the animation ticker below is unchanged. The bitmaps are
+    // shared process-wide through [PuppyArtworkCache] (decoded once, already
+    // pre-scaled, drawn with a filtering Paint).
+    private val rigRenderer = PuppyBitmapRenderer(context, initialCharacter)
 
     private val random = Random.Default
     private val overshoot = OvershootInterpolator()
 
     // ---- Paints (all reused; no allocations in onDraw) ----
-    private val heartFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val smokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.FILL
@@ -97,16 +123,39 @@ class LinePuppyView(
         color = 0x22000000
         style = Paint.Style.FILL
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    // 粒子用的颜色是固定的几种组合，直接预置成常量 Paint，循环里只选不设。
+    private val heartFillMaltese = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = PuppyPalette.HEART
+        style = Paint.Style.FILL
+    }
+    private val heartFillGolden = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = PuppyPalette.ROSE
+        style = Paint.Style.FILL
+    }
+    private val starFillMaltese = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF2D65C.toInt()
+        style = Paint.Style.FILL
+    }
+    private val starFillGolden = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF4A9AE.toInt()
+        style = Paint.Style.FILL
+    }
+    private val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
+        color = 0xFFE58FA2.toInt()
+    }
+    private val zzzPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        color = 0xFF6F6A66.toInt()
     }
 
     // ---- Reused geometry ----
     private val heartPath = Path()
     private val starPath = Path()
     private val shadowRect = RectF()
-    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     // ---- Particle pool ----
     private val px = FloatArray(MAX_PARTICLES)
@@ -121,17 +170,77 @@ class LinePuppyView(
     private var particleCount = 0
     private var lastParticleMs = 0L
 
-    private val frameAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1000L
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            val now = SystemClock.uptimeMillis()
-            if (lastFrameMs == 0L) lastFrameMs = now
-            val dt = (now - lastFrameMs).coerceIn(0L, 48L)
-            lastFrameMs = now
-            tick(now, dt)
-            invalidate()
+    // ---- "本帧是否有可见变化"的基准快照 ----
+    // 记录上一次**真正画到屏幕上**的内容，由 onDraw 更新。
+
+    private var drawnState = PuppyState.IDLE
+    private var drawnCharacter = initialCharacter
+    private var drawnBreath = 1f
+    private var drawnPoofActive = false
+    private var drawnPoofScale = 1f
+    private var drawnBlink = false
+    private var drawnFacingLeft = false
+    private var drawnCollapsed = false
+
+    // ---- Frame loop (Choreographer) ----
+
+    /**
+     * Choreographer 是线程局部的，getInstance() 要求所在线程有 Looper。
+     * 延迟到第一次真正要用帧循环时再取，避免在异常线程上构造 View 时直接崩。
+     */
+    private val choreographer: Choreographer by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Choreographer.getInstance()
+    }
+
+    /** 用户层面的开关：构造参数 animated + setAnimating()。 */
+    private var animatingEnabled = animated
+
+    /** 窗口是否可见（onWindowVisibilityChanged）。 */
+    private var windowVisible = true
+
+    /** 聚合可见性（onVisibilityAggregated，API 24+）。 */
+    private var aggregatedVisible = true
+
+    /** 当前是否已经有一个帧回调挂在 Choreographer 上。 */
+    private var frameCallbackPosted = false
+
+    /** 上一次 doFrame 的 vsync 时间戳，用来测屏幕刷新间隔。 */
+    private var lastFrameTimeNanos = 0L
+
+    /**
+     * 观察到的最小 vsync 间隔（ms）。
+     *
+     * 掉帧只会让两次回调之间的间隔变大，不会变小，所以取**最小值**比取
+     * 平均值准得多（一个 60Hz 屏的平均值会被偶发卡顿拉到 30ms）。
+     */
+    private var displayIntervalMs = 0f
+
+    /** 上一次刷新 displayIntervalMs 的时刻，用于判断刷新率是否变了。 */
+    private var lastIntervalSeenMs = 0L
+
+    /** 一次 tick 之间要跳过多少个 vsync（120Hz 屏跑 60fps 就是 2）。 */
+    private var framesPerTick = 1
+
+    /** 已经过去但还没凑够 framesPerTick 的 vsync 数。 */
+    private var vsyncCounter = 0
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            frameCallbackPosted = false
+            if (!isFrameLoopActive()) return
+            updateDisplayInterval(frameTimeNanos)
+            updateFrameBudget()
+            vsyncCounter++
+            if (vsyncCounter >= framesPerTick) {
+                vsyncCounter = 0
+                val now = SystemClock.uptimeMillis()
+                val elapsed = if (lastFrameMs == 0L) 0L else now - lastFrameMs
+                lastFrameMs = now
+                val dt = elapsed.coerceIn(0L, MAX_FRAME_DT_MS)
+                // 只有真的产生了可见变化才重绘。
+                if (tick(now, dt)) invalidate()
+            }
+            postFrameCallback()
         }
     }
 
@@ -140,6 +249,8 @@ class LinePuppyView(
         buildHeartPath(heartPath)
         buildStarPath(starPath)
         blinkNextMs = SystemClock.uptimeMillis() + 3000L
+        // 进程级预热：解码放到后台线程，避免首个 View 构造时卡主线程。
+        PuppyArtworkCache.preloadAsync(context)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -149,16 +260,38 @@ class LinePuppyView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        lastFrameMs = SystemClock.uptimeMillis()
-        if (!frameAnimator.isStarted) frameAnimator.start()
+        windowVisible = windowVisibility == VISIBLE
+        updateAnimationState()
     }
 
     override fun onDetachedFromWindow() {
-        frameAnimator.cancel()
+        stopFrameLoop()
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        windowVisible = visibility == VISIBLE
+        updateAnimationState()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        aggregatedVisible = isVisible
+        updateAnimationState()
+    }
+
     // ---- Public control surface ----
+
+    /**
+     * 显式开关动画。窗口不可见时帧循环本来就会停，这里可以额外让可见的
+     * 桌宠也停下来（例如 Service 折叠成侧边标签时）。
+     */
+    fun setAnimating(enabled: Boolean) {
+        if (animatingEnabled == enabled) return
+        animatingEnabled = enabled
+        updateAnimationState()
+    }
 
     fun playState(newState: PuppyState, durationMs: Long = defaultDuration(newState)) {
         if (poofActive) return
@@ -181,10 +314,11 @@ class LinePuppyView(
             playSignature()
             return
         }
+        // 常量表：每次点击都 new 一个 List 是纯浪费。
         val extra = if (currentCharacter == PuppyCharacter.MALTESE) {
-            listOf(PuppyState.HAPPY, PuppyState.WAVE, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.SPIN)
+            MALTESE_EXTRA_REACTIONS
         } else {
-            listOf(PuppyState.HAPPY, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.WAVE, PuppyState.SPIN)
+            GOLDEN_EXTRA_REACTIONS
         }
         playState(extra[random.nextInt(extra.size)])
     }
@@ -256,7 +390,7 @@ class LinePuppyView(
     }
 
     override fun release() {
-        frameAnimator.cancel()
+        stopFrameLoop()
         onStateChanged = null
         clearParticles()
     }
@@ -270,9 +404,114 @@ class LinePuppyView(
         onStateChanged?.invoke(newState)
     }
 
+    private fun defaultDuration(state: PuppyState): Long = when (state) {
+        PuppyState.IDLE -> 0L
+        PuppyState.WALK -> 7000L
+        PuppyState.HAPPY -> 2400L
+        PuppyState.EAT -> 3200L
+        PuppyState.SLEEP -> 0L
+        PuppyState.DRAGGED -> 0L
+        PuppyState.TALKING -> 0L
+        PuppyState.DIZZY -> 3000L
+        PuppyState.SIGNATURE -> 2800L
+        PuppyState.JUMP -> 1500L
+        PuppyState.SPIN -> 2200L
+        PuppyState.WAVE -> 2400L
+        PuppyState.LAUGH -> 2600L
+    }
+
+    // ---- Frame loop plumbing ----
+
+    /** 帧循环当前是否应该继续跑。 */
+    private fun isFrameLoopActive(): Boolean =
+        animatingEnabled &&
+            windowVisible &&
+            aggregatedVisible &&
+            visibility == VISIBLE &&
+            isAttachedToWindow
+
+    private fun updateAnimationState() {
+        if (isFrameLoopActive()) startFrameLoop() else stopFrameLoop()
+    }
+
+    private fun startFrameLoop() {
+        if (frameCallbackPosted) return
+        lastFrameMs = 0L
+        lastFrameTimeNanos = 0L
+        vsyncCounter = 0
+        postFrameCallback()
+    }
+
+    private fun stopFrameLoop() {
+        if (frameCallbackPosted) {
+            choreographer.removeFrameCallback(frameCallback)
+            frameCallbackPosted = false
+        }
+        lastFrameMs = 0L
+        lastFrameTimeNanos = 0L
+        vsyncCounter = 0
+    }
+
+    private fun postFrameCallback() {
+        if (frameCallbackPosted) return
+        frameCallbackPosted = true
+        choreographer.postFrameCallback(frameCallback)
+    }
+
+    /** 用 vsync 时间戳估出屏幕刷新间隔（取最小值，掉帧只会让间隔变大）。 */
+    private fun updateDisplayInterval(frameTimeNanos: Long) {
+        if (lastFrameTimeNanos != 0L) {
+            val deltaMs = (frameTimeNanos - lastFrameTimeNanos) / 1_000_000f
+            if (deltaMs in 1f..200f) {
+                val nowMs = SystemClock.uptimeMillis()
+                if (displayIntervalMs <= 0f || deltaMs < displayIntervalMs) {
+                    displayIntervalMs = deltaMs
+                    lastIntervalSeenMs = nowMs
+                } else if (nowMs - lastIntervalSeenMs > 3000L) {
+                    // 3 秒没再见过更快的间隔：刷新率可能变了（例如省电模式降频），
+                    // 用新值重新起步。
+                    displayIntervalMs = deltaMs
+                    lastIntervalSeenMs = nowMs
+                }
+            }
+        }
+        lastFrameTimeNanos = frameTimeNanos
+    }
+
+    /**
+     * 根据目标帧间隔和屏幕刷新率，算出一次 tick 之间要跳过几个 vsync。
+     *
+     * 60Hz 屏：IDLE/SLEEP → 2（30fps），其余 → 1（60fps）。
+     * 120Hz 屏：IDLE/SLEEP → 4（30fps），其余 → 2（60fps）。
+     */
+    private fun updateFrameBudget() {
+        val display = displayIntervalMs
+        val next = if (display <= 0f) {
+            1
+        } else {
+            (targetFrameIntervalMs() / display).roundToInt().coerceIn(1, MAX_FRAMES_PER_TICK)
+        }
+        if (next != framesPerTick) {
+            framesPerTick = next
+            vsyncCounter = 0
+        }
+    }
+
+    /** 空闲状态降到 30fps，其余保持 60fps。 */
+    private fun targetFrameIntervalMs(): Long = when (state) {
+        PuppyState.IDLE, PuppyState.SLEEP -> IDLE_FRAME_INTERVAL_MS
+        else -> ACTIVE_FRAME_INTERVAL_MS
+    }
+
     // ---- 60fps simulation ----
 
-    private fun tick(now: Long, dtMs: Long) {
+    /**
+     * 推进一帧动画，并回答「这一帧有没有可见变化」。
+     *
+     * 动画逻辑与时序语义和以前完全一致（呼吸、眨眼、耳朵/尾巴、粒子、
+     * 变身 poof、状态时长），只是多返回了一个"脏标记"。
+     */
+    private fun tick(now: Long, dtMs: Long): Boolean {
         val dtSec = dtMs / 1000f
         timeSec += dtSec
 
@@ -352,22 +591,59 @@ class LinePuppyView(
             dragVX *= .82f
             dragVY *= .82f
         }
+
+        return hasVisibleChange()
     }
 
-    private fun defaultDuration(state: PuppyState): Long = when (state) {
-        PuppyState.IDLE -> 0L
-        PuppyState.WALK -> 7000L
-        PuppyState.HAPPY -> 2400L
-        PuppyState.EAT -> 3200L
-        PuppyState.SLEEP -> 0L
-        PuppyState.DRAGGED -> 0L
-        PuppyState.TALKING -> 0L
-        PuppyState.DIZZY -> 3000L
-        PuppyState.SIGNATURE -> 2800L
-        PuppyState.JUMP -> 1500L
-        PuppyState.SPIN -> 2200L
-        PuppyState.WAVE -> 2400L
-        PuppyState.LAUGH -> 2600L
+    /**
+     * 判断「这一帧和上一次真正画出去的画面相比，有没有可见变化」。
+     *
+     * 快照在 [onDraw] 里更新，所以比较的是"已经画到屏幕上"的内容，
+     * 跳过的帧不会刷新基准，变化会累积到超过阈值才触发一次重绘。
+     *
+     * 注意：耳朵角度与尾巴角度**不参与**判断 —— 当前的贴图渲染器
+     * （[PuppyBitmapRenderer]）只画原图，earSpring / tailAngle 只是为了
+     * 保持 draw() 的调用契约，并没有被画出来。拿它们当"脏"条件只会白白
+     * 触发重绘。真正会影响画面的量是：呼吸缩放、状态整体变换、粒子、
+     * 变身 poof、角色/朝向/折叠状态。
+     */
+    private fun hasVisibleChange(): Boolean {
+        if (state != drawnState) return true
+        if (currentCharacter != drawnCharacter) return true
+        if (poofActive != drawnPoofActive) return true
+        if (poofActive && abs(poofScale - drawnPoofScale) > scaleEpsilon()) return true
+        if ((blinkStartMs >= 0L) != drawnBlink) return true
+        if (abs(breathScale - drawnBreath) > scaleEpsilon()) return true
+        if (particleCount > 0) return true
+        if (facingLeft != drawnFacingLeft) return true
+        if (collapsedMode != drawnCollapsed) return true
+        if (state == PuppyState.DRAGGED) return true
+        if (stateHasTimeVaryingTransform(state)) return true
+        return false
+    }
+
+    /** 这些状态的整体变换本身随时间连续变化，每一帧都要重绘。 */
+    private fun stateHasTimeVaryingTransform(state: PuppyState): Boolean = when (state) {
+        PuppyState.EAT,
+        PuppyState.DIZZY,
+        PuppyState.WALK,
+        PuppyState.TALKING,
+        PuppyState.JUMP,
+        PuppyState.SPIN,
+        PuppyState.WAVE,
+        PuppyState.LAUGH,
+        -> true
+        PuppyState.SIGNATURE -> currentCharacter == PuppyCharacter.MALTESE
+        else -> false
+    }
+
+    /**
+     * 缩放类变化的可见阈值：小于 1 个物理像素的变化不值得重绘。
+     * 换算方式：缩放 1 单位 ≈ 形象在屏幕上的高度（像素）。
+     */
+    private fun scaleEpsilon(): Float {
+        val artworkPx = unit * ARTWORK_HEIGHT_UNITS
+        return if (artworkPx > 1f) 1f / artworkPx else 0.0025f
     }
 
     // ---- Particle simulation ----
@@ -560,6 +836,20 @@ class LinePuppyView(
 
         drawParticles(canvas)
         canvas.restore()
+
+        rememberDrawnFrame()
+    }
+
+    /** 记录这一帧真正画出去的内容，作为下一次"可见变化"判断的基准。 */
+    private fun rememberDrawnFrame() {
+        drawnState = state
+        drawnCharacter = currentCharacter
+        drawnBreath = breathScale
+        drawnPoofActive = poofActive
+        drawnPoofScale = poofScale
+        drawnBlink = blinkStartMs >= 0L
+        drawnFacingLeft = facingLeft
+        drawnCollapsed = collapsedMode
     }
 
     private fun drawShadow(canvas: Canvas) {
@@ -625,35 +915,40 @@ class LinePuppyView(
     }
 
     private fun drawParticles(canvas: Canvas) {
+        if (particleCount == 0) return
+        // 颜色是固定的几种组合：预先选好 Paint，循环里只改 alpha / textSize。
+        val heartPaint = if (currentCharacter == PuppyCharacter.MALTESE) {
+            heartFillMaltese
+        } else {
+            heartFillGolden
+        }
+        val starPaint = if (currentCharacter == PuppyCharacter.MALTESE) {
+            starFillMaltese
+        } else {
+            starFillGolden
+        }
         for (i in 0 until particleCount) {
             val lifeRatio = (plife[i] / pmaxLife[i]).coerceIn(0f, 1f)
             val alpha = (lifeRatio * 255f).toInt().coerceIn(0, 255)
             when (ptype[i]) {
                 PARTICLE_HEART -> {
-                    heartFill.color = if (currentCharacter == PuppyCharacter.MALTESE) {
-                        PuppyPalette.HEART
-                    } else {
-                        PuppyPalette.ROSE
-                    }
-                    heartFill.alpha = alpha
+                    heartPaint.alpha = alpha
                     canvas.save()
                     canvas.translate(px[i], py[i])
                     canvas.rotate(pangle[i])
                     canvas.scale(psize[i], psize[i])
-                    canvas.drawPath(heartPath, heartFill)
+                    canvas.drawPath(heartPath, heartPaint)
                     canvas.restore()
                 }
                 PARTICLE_NOTE -> {
-                    textPaint.color = 0xFFE58FA2.toInt()
-                    textPaint.alpha = alpha
-                    textPaint.textSize = 7f + psize[i] * 2f
-                    canvas.drawText(NOTE_TEXT, px[i], py[i] + textPaint.textSize / 3f, textPaint)
+                    notePaint.alpha = alpha
+                    notePaint.textSize = 7f + psize[i] * 2f
+                    canvas.drawText(NOTE_TEXT, px[i], py[i] + notePaint.textSize / 3f, notePaint)
                 }
                 PARTICLE_ZZZ -> {
-                    textPaint.color = 0xFF6F6A66.toInt()
-                    textPaint.alpha = alpha
-                    textPaint.textSize = 7f + (1f - lifeRatio) * 5f
-                    canvas.drawText(Z_TEXT, px[i], py[i] + textPaint.textSize / 3f, textPaint)
+                    zzzPaint.alpha = alpha
+                    zzzPaint.textSize = 7f + (1f - lifeRatio) * 5f
+                    canvas.drawText(Z_TEXT, px[i], py[i] + zzzPaint.textSize / 3f, zzzPaint)
                 }
                 PARTICLE_SMOKE -> {
                     smokePaint.alpha = (lifeRatio * 150f).toInt().coerceIn(0, 255)
@@ -661,11 +956,6 @@ class LinePuppyView(
                     canvas.drawCircle(px[i], py[i], radius, smokePaint)
                 }
                 PARTICLE_STAR -> {
-                    starPaint.color = if (currentCharacter == PuppyCharacter.MALTESE) {
-                        0xFFF2D65C.toInt()
-                    } else {
-                        0xFFF4A9AE.toInt()
-                    }
                     starPaint.alpha = alpha
                     canvas.save()
                     canvas.translate(px[i], py[i])
@@ -717,6 +1007,27 @@ class LinePuppyView(
 
         const val NOTE_TEXT = "♪"
         const val Z_TEXT = "Z"
+
+        /** 形象在设计空间里的高度（与 PuppyBitmapRenderer 的 TARGET_HEIGHT 一致）。 */
+        const val ARTWORK_HEIGHT_UNITS = 114f
+
+        /** 目标帧间隔：空闲 30fps，其余 60fps。 */
+        const val ACTIVE_FRAME_INTERVAL_MS = 16L
+        const val IDLE_FRAME_INTERVAL_MS = 33L
+
+        /** 一次 tick 之间最多跳过几个 vsync（240Hz 屏跑 30fps 就是 8）。 */
+        const val MAX_FRAMES_PER_TICK = 8
+
+        /** 单帧 dt 上限，避免卡顿后动画瞬移（沿用旧值）。 */
+        const val MAX_FRAME_DT_MS = 48L
+
+        /** 点击反应的候选状态：常量表，避免每次点击都分配一个 List。 */
+        val MALTESE_EXTRA_REACTIONS = listOf(
+            PuppyState.HAPPY, PuppyState.WAVE, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.SPIN,
+        )
+        val GOLDEN_EXTRA_REACTIONS = listOf(
+            PuppyState.HAPPY, PuppyState.JUMP, PuppyState.LAUGH, PuppyState.WAVE, PuppyState.SPIN,
+        )
 
         val TWO_PI = PI.toFloat() * 2f
     }
