@@ -1,4 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <include domain="sharedpref" path="." />
+<!--
+    Legacy backup rules (Android 11 and below, API <= 30).
+
+    The previous version of this file only had
+        <include domain="sharedpref" path="." />
+    but this app does not use SharedPreferences at all - every setting lives in
+    a DataStore file inside the app's files directory. The result was an
+    effectively EMPTY backup: switching phones lost the settings and the chat
+    history.
+
+    This file is now an explicit allow-list:
+
+      * datastore/pet_settings.preferences_pb -> backed up (ordinary settings).
+      * datastore/pet_secret.preferences_pb    -> never backed up. It holds the
+        Keystore-encrypted API key; the Keystore key itself never leaves the
+        device, so a restored ciphertext could not be decrypted anyway.
+      * datastore/chat_history.preferences_pb -> excluded here. This legacy
+        file cannot distinguish "cloud backup" from "device transfer", so the
+        private conversation history is kept out of the cloud entirely.
+        On Android 12+ the precise rules live in data_extraction_rules.xml,
+        where the chat history is kept for device-to-device transfer.
+      * sharedpref                           -> excluded (unused by this app).
+
+    The <exclude> entries are deliberately redundant with the allow-list
+    above: they are defence in depth, so that widening the allow-list later
+    (for example to "datastore") can never silently start shipping the
+    encrypted secret or the private chat history. Lint flags redundant
+    excludes as "not in an included path", hence the targeted suppression.
+-->
+<full-backup-content xmlns:tools="http://schemas.android.com/tools">
+    <include domain="file" path="datastore/pet_settings.preferences_pb" />
+
+    <exclude
+        domain="file"
+        path="datastore/pet_secret.preferences_pb"
+        tools:ignore="FullBackupContent" />
+    <exclude
+        domain="file"
+        path="datastore/chat_history.preferences_pb"
+        tools:ignore="FullBackupContent" />
+    <exclude
+        domain="sharedpref"
+        path="."
+        tools:ignore="FullBackupContent" />
 </full-backup-content>
