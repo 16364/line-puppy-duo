@@ -77,6 +77,73 @@ def api(method, path, payload=None, allow_404=False):
         raise SystemExit(f"{method} {path} -> HTTP {exc.code}\n{detail}")
 
 
+def apply_changes(owner, repo, tree_sha, changes):
+    """Rebuild a tree so that it contains `changes`.
+
+    `changes` maps a path *relative to tree_sha* to an entry
+    ({"mode", "type", "sha"}) or to None for a deletion.
+
+    The tree API is picky: passing a full path such as
+    ".github/workflows/android-ci.yml" together with `base_tree` is rejected
+    with HTTP 404 whenever the blob actually differs from the one in the
+    base tree. Applying the change to the *sub*tree and using a path
+    relative to that subtree works, so the tree is rebuilt bottom up.
+    """
+    if not changes:
+        return tree_sha
+
+    direct = {}
+    subdirs = {}
+    for path, entry in changes.items():
+        if "/" in path:
+            directory, _, rest = path.partition("/")
+            subdirs.setdefault(directory, {})[rest] = entry
+        else:
+            direct[path] = entry
+
+    entries = []
+    for path, entry in direct.items():
+        if entry is None:
+            # A null sha removes the path from the tree.
+            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
+        else:
+            entries.append({"path": path, **entry})
+
+    for directory, sub_changes in subdirs.items():
+        children = api("GET", f"/repos/{owner}/{repo}/git/trees/{tree_sha}")["tree"]
+        child = next(
+            (c for c in children if c["path"] == directory and c["type"] == "tree"),
+            None,
+        )
+        if child is None:
+            # The directory does not exist yet; build it from scratch.
+            new_child = api(
+                "POST",
+                f"/repos/{owner}/{repo}/git/trees",
+                {
+                    "tree": [
+                        {
+                            "path": name,
+                            **({"mode": "100644", "type": "blob", "sha": None}
+                               if value is None else value),
+                        }
+                        for name, value in sub_changes.items()
+                    ]
+                },
+            )["sha"]
+        else:
+            new_child = apply_changes(owner, repo, child["sha"], sub_changes)
+        entries.append(
+            {"path": directory, "mode": "040000", "type": "tree", "sha": new_child}
+        )
+
+    return api(
+        "POST",
+        f"/repos/{owner}/{repo}/git/trees",
+        {"base_tree": tree_sha, "tree": entries},
+    )["sha"]
+
+
 def main():
     owner, repo = OWNER_REPO.split("/")
 
@@ -151,7 +218,8 @@ def main():
         )["tree"]
     }
 
-    entries = []
+    # path -> entry, where entry is None for a deletion
+    changes = {}
     changed = git("diff", "--name-status", diff_base, LOCAL_REF).splitlines()
     for line in changed:
         status, path = line.split("\t", 1)
@@ -159,7 +227,7 @@ def main():
             if path not in base_tree_paths:
                 print(f"  skip  D {path} (already absent upstream)")
                 continue
-            entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
+            changes[path] = None
             continue
         mode = git("ls-tree", LOCAL_REF, "--", path).split()[0]
         content = git("show", f"{LOCAL_REF}:{path}", binary=True)
@@ -168,13 +236,12 @@ def main():
             f"/repos/{owner}/{repo}/git/blobs",
             {"content": base64.b64encode(content).decode(), "encoding": "base64"},
         )
-        entries.append({"path": path, "mode": mode, "type": "blob", "sha": blob["sha"]})
+        changes[path] = {"mode": mode, "type": "blob", "sha": blob["sha"]}
         print(f"  blob {status} {path} -> {blob['sha'][:10]}")
 
     # --- build the tree -----------------------------------------------
-    tree_payload = {"base_tree": base_tree, "tree": entries}
-    tree = api("POST", f"/repos/{owner}/{repo}/git/trees", tree_payload)
-    print(f"tree: {tree['sha']}")
+    tree_sha = apply_changes(owner, repo, base_tree, changes)
+    print(f"tree: {tree_sha}")
 
     # --- create the commit --------------------------------------------
     commit = api(
@@ -182,7 +249,7 @@ def main():
         f"/repos/{owner}/{repo}/git/commits",
         {
             "message": message,
-            "tree": tree["sha"],
+            "tree": tree_sha,
             "parents": [remote_head],
             "author": {
                 "name": author_name,
