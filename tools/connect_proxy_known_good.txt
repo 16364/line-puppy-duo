@@ -1,0 +1,6 @@
+﻿# host address - addresses whose TLS handshake succeeded
+#
+# The system resolver hands out addresses for github.com that are
+# blackholed on this network, so the proxy probes the TLS handshake
+# and remembers the addresses that actually serve it.
+github.com 20.247.166.64
