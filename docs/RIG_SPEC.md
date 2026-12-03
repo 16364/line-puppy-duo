@@ -1,17 +1,34 @@
-# 线条小狗 · v1.3.1 共享骨骼与视觉规范
+# 线条小狗 · 美术与视觉规范
 
 > 造型依据：用户提供的两张手绘贴纸参考图（小白举黄花 / 小金毛举双粉心）。
 > 这是**手绘涂鸦风**：开放式断线粗描边、平涂无渐变、头顶两只小圆耳、
 > 张嘴吐红舌；默认姿势就举着招牌道具。
 >
 > **边界说明**：本 App 是 **2D Canvas 应用，没有 3D 运行时**，无法加载
-> glTF/FBX。参考图只作为**造型标准**：定主剪影、五官与道具坐标。所有姿态
-> 共用同一套骨骼枢轴，保证 9 态动画仍是同一只狗。真 3D 版须另起工程。
+> glTF/FBX。参考图只作为**造型标准**：定主剪影、五官与道具坐标。真 3D 版
+> 须另起工程，不与本 Canvas 渲染混用。
 
-两只角色共用 `model/PuppyRig.kt` 的比例/色板/骨骼与
-`ui/overlay/PuppyRigRenderer.kt` 的绘制实现；`ui/overlay/LinePuppyView.kt`
-只负责 9 态动画相位、整体变换与粒子，不含任何几何或颜色常量。
-视觉 QA 镜像：`tools/preview_rig.py` → `docs/preview-rig.png`。
+## 形象真源
+
+当前形象**直接使用原图抠出的透明底 PNG**，逐像素不改动：
+
+| 文件 | 内容 |
+| --- | --- |
+| `app/src/main/assets/img/puppy_maltese.png` | 马尔济斯（小白），252×258 |
+| `app/src/main/assets/img/puppy_retriever.png` | 小金毛，257×228 |
+| `app/src/main/assets/puppy_phrases.json` | 本地短语库（无 API 时的兜底台词） |
+
+抠图流程见 `tools/cutout.py`：墨线闭运算围成屏障 → 从边缘灌掉灰白棋盘格背景，
+白色身体完整保留。
+
+渲染由 `ui/overlay/PuppyBitmapRenderer.kt` 负责，把 PNG 等比缩放贴到 140 设计
+空间底部；`ui/overlay/PuppyArtworkCache.kt` 负责进程级缓存、预缩放到目标像素
+并开启双线性过滤（避免高分屏锯齿）。`ui/overlay/LinePuppyView.kt` 只负责
+13 态动画相位、整体变换与粒子，不含任何几何或颜色常量。
+
+> 历史说明：v1.3 曾以 SVG 作为几何真源（`SvgPathParser` / `SvgPathLoader` /
+> `PuppyRigRenderer`），v1.3.1 按参考图逐点描摹重画，v1.3.2 起改为直接使用抠图
+> PNG。该 SVG 管线已从代码中移除。
 
 ## 1. 通用比例（140×140 画布，地面 y≈126–129）
 
@@ -27,10 +44,6 @@
 | 描边 | 手绘粗线 ≈3.0 design units，开放式（头顶故意留缺口），全 `ROUND` |
 | 着色 | **平涂无渐变**（贴纸参考是 unlit flat colour），无高光、无金属度 |
 
-**单一连续壳体**：头、身体、两条脚与 U 形缺口是**一条 Path**，但刻意保持
-**开放**（起点 70,25 / 终点 64,26）：填充时自动闭合成实心，描边时头顶留下
-一道小缺口，模拟手绘断线感。
-
 ## 2. 双角色差异
 
 | 角色 | 色值 | 耳朵 | 尾巴 | 配饰 / 招牌 |
@@ -39,103 +52,62 @@
 | `GOLDEN_RETRIEVER` 小金毛 | 奶油色 `#E8C89A`（1.06x） | 头顶两只小圆耳 | 右侧短弯钩 | 珊瑚粉项圈 `#E86E7A` + 双手各举一颗粉爱心 `#F4A9AE` |
 
 两者都是张嘴吐舌（舌 `#C84B4B`）、豆豆眼、无腮红。招牌道具是**默认姿势的
-一部分**，每帧都绘制（不再只在 `SIGNATURE` 态出现）；`SIGNATURE` 态额外给
-道具一个轻微脉冲缩放，让 9 态动画仍有区分。
-
-### 2.1 SVG 几何真源（v1.3.1，共 14 条 path）
-
-静态轮廓的唯一来源是 `app/src/main/assets/svg/puppy_rig.svg`，由两张参考图
-（282×282）**逐点描摹**到 140×140 设计空间，保留歪扭不对称的手绘轮廓。
-两只姿势不同，因此各有独立身体：
-
-| id | 含义 |
-| --- | --- |
-| `body_maltese` | 小白完整身体：歪扭头身 + 举花前臂连体 + 底部波浪 + 左前爪凹口 + 左小揪耳 |
-| `body_retriever` | 小金毛完整身体：宽胖头身 + 双举臂 + 腰凹 + 底部大圆脚 + 头顶双揪耳 |
-| `nose` / `mouth` / `tongue` | 倒三角黑鼻、张开嘴、红舌 |
-| `collar` | 珊瑚粉项圈带（仅小金毛绘制） |
-| `flower` / `flower_stem` / `leaf_left` / `leaf_right` / `flower_center` | 小白举花：五瓣花、茎、双叶、花心（举臂已并入身体轮廓） |
-| `heart_left` / `heart_right` | 小金毛双粉心（双臂已并入身体轮廓） |
-| `tail` | 小金毛侧面短弯钩尾 |
-
-- 头顶小圆耳**并入身体轮廓**（不是独立摆动 path），与参考图一致；整体摇曳
-  由 `LinePuppyView` 的现有整体变换表达，`earSpring` 语义不变。
-- 运行时：`SvgPathParser` 把 `d` 解析成 `Path`，`SvgPathLoader` 按 id 供给
-  `PuppyRigRenderer`；解析支持 M/L/H/V/C/S/Q/T/Z 命令。
-- 不在 SVG 内的图元：眼睛（随状态变形）、食盆、眩晕螺旋——随动画状态变化，
-  继续在渲染器里程序化绘制。
-- 改形象：编辑 SVG 的 `d` 即可，App 与 `tools/preview_rig.py` 预览同时更新；
-  动画引擎（`LinePuppyView`）无需改动。
+一部分**，每帧都在原图里；`SIGNATURE` 态额外给整体一个轻微脉冲缩放，让
+13 态动画仍有区分。
 
 ## 3. 色板
 
-| 用途 | 色值 |
-| --- | --- |
-| 描边 / 眼睛 / 鼻头 | `#1E1E1E` |
-| 马尔济斯（小白） | `#FFFFFF` |
-| 小金毛 | `#E8C89A` |
-| 项圈 | `#E86E7A` |
-| 粉爱心（小金毛招牌） | `#F4A9AE` |
-| 黄花（小白招牌） | 花瓣 `#F2D65C` / 花心 `#E0A93A` / 茎 `#6FA85F` / 叶 `#7DBE72` |
-| 舌头 | `#C84B4B` |
+色值常量定义在 `model/PuppyPalette.kt`（`PuppyPalette`）：
 
-## 4. 共享骨骼
+| 用途 | 色值 | 常量 |
+| --- | --- | --- |
+| 描边 / 眼睛 / 鼻头 | `#1E1E1E` | `OUTLINE` |
+| 马尔济斯（小白） | `#FFFFFF` | `MALTESE` |
+| 小金毛 | `#E8C89A` | `RETRIEVER` |
+| 项圈 | `#E86E7A` | `COLLAR` |
+| 粉爱心（小金毛招牌） | `#F4A9AE` | `HEART` / `ROSE` |
+| 黄花（小白招牌） | 花瓣 `#F2D65C` / 花心 `#E0A93A` / 茎 `#6FA85F` / 叶 `#7DBE72` | `FLOWER` / `FLOWER_CENTER` / `STEM` / `LEAF` |
+| 舌头 | `#C84B4B` | `TONGUE` |
 
-```
-C_Root
-└── C_Pelvis
-    ├── C_Spine
-    │   └── C_Head
-    │       ├── L_Ear_01 → L_Ear_02
-    │       ├── R_Ear_01 → R_Ear_02
-    │       ├── C_Face_Ctrl
-    │       └── C_FX_HeadSocket
-    ├── C_Collar
-    ├── C_Tail_01 → C_Tail_02
-    ├── L_Arm_01 → L_Arm_02
-    ├── R_Arm_01 → R_Arm_02
-    ├── L_Leg_01 → L_Leg_02
-    └── R_Leg_01 → R_Leg_02
-```
+## 4. 13 态动作适配
 
-- 骨骼枚举与枢轴：`model/PuppyRig.kt`（v1.2 起耳根在头顶、腿减为两条）
-- 渲染器：`ui/overlay/PuppyRigRenderer.kt`
-- 表情：`EyeState` = `DOT / HAPPY / SURPRISED / SLEEP / DIZZY`；
-  `MouthState` = `W / TALK / BLEP`；默认张嘴吐舌，`TALK` 时张合
-- 特效挂点 `C_FX_HeadSocket` 对应粒子出生区域
-
-## 5. 绘制顺序（决定层次）
-
-1. 侧面手绘尾（仅小金毛，下层，随尾骨摆动）
-2. 完整身体壳体：填充 → 粗描边（头顶小揪耳已并入此轮廓）
-3. 项圈（仅小金毛，深色边 + 粉色两层）
-4. 招牌道具（默认每帧绘制）：小白举黄花 / 小金毛举双粉心
-5. 五官（豆豆眼、倒三角鼻、张嘴吐红舌；无腮红）
-6. 进食碗（`EAT` 态）
-
-## 6. 9 态动作适配
-
-动画引擎（`LinePuppyView`）的相位/变换/粒子逻辑未改动，仍是下表表现；
-视觉层换成手绘贴纸形象：
+动画引擎（`LinePuppyView`）用整体变换 + 粒子表达所有姿态，抠图原图逐像素不改动：
 
 | 状态 | 表现 |
 | --- | --- |
 | `IDLE` 待机 | 呼吸起伏、耳轻摆、侧尾轻摆、随机眨眼 |
-| `WALK` 漫步 | 整体左右摆 + 上下轻颠（短脚靠整体变换表达） |
+| `WALK` 漫步 | 整体左右摆 + 上下轻颠 |
 | `HAPPY` 开心 | 弯眼、耳摆、尾摆、飘落角色色爱心 |
 | `EAT` 进食 | 整体前倾 + 身前食碗、音符粒子 |
 | `SLEEP` 睡觉 | 整体压扁、闭眼、Zzz 粒子、耳静止 |
 | `DRAGGED` 被拎起 | 整体上移 + 按拖拽速度倾斜、惊讶眼 |
-| `TALKING` 说话 | 张合嘴、轻微上下浮动、耳高频轻摆 |
-| `DIZZY` 晕乎乎 | 螺旋眼、左右晃动 3 秒 |
-| `SIGNATURE` 招牌 | 道具轻微脉冲缩放（小白黄花 / 小金毛双粉心），整体轻倾；飘落角色色粒子 |
+| `TALKING` 说话 | 轻微上下浮动、耳高频轻摆 |
+| `DIZZY` 晕乎乎 | 左右晃动 3 秒 |
+| `SIGNATURE` 招牌 | 道具轻微脉冲缩放，整体轻倾；飘落角色色粒子 |
+| `JUMP` 蹦跳 | 整体向上弹起并回落 |
+| `SPIN` 转身 | 整体水平翻转 + 轻微缩放 |
+| `WAVE` 打招呼 | 身体侧摆配合耳朵摆动 |
+| `LAUGH` 大笑 | 身体大幅抖动 + 眼睛弯月 |
 
 粒子颜色取自 `PuppyPalette`：小白 `FLOWER` 黄系（爱心粒子用 `HEART`），
 小金毛 `HEART` 粉系。
 
-## 7. 图标
+## 5. 图标
 
-`res/drawable/ic_launcher_foreground.xml` 为双狗头像：小金毛在左
-（奶油色 + 两小圆耳 + 粉项圈 + 吐舌）、小白在右（纯白 + 两小圆耳 + 吐舌），
-均为圆头 + 手绘粗描边。`ic_launcher_monochrome.xml` 为同形状纯剪影（Android
-13+ 主题图标）。背景沿用奶油色 + 浅桃圆。
+启动图标为**抠图小白原图**：
+
+| 文件 | 内容 |
+| --- | --- |
+| `res/drawable-nodpi/ic_launcher_foreground.png` | 抠图小白（自适应图标前景） |
+| `res/drawable-nodpi/ic_launcher_monochrome.png` | 同形状纯剪影（Android 13+ 主题图标） |
+| `res/drawable/ic_launcher_background.xml` | 奶油色 + 浅桃圆背景 |
+| `res/mipmap-*/ic_launcher.png` | 各密度传统图标 |
+
+## 6. 改形象的正确姿势
+
+形象是**位图**，不是代码：
+
+1. 改 `tools/raw/` 里的原图 → 跑 `tools/cutout.py` 重新抠图
+2. 替换 `app/src/main/assets/img/puppy_*.png`
+3. 跑 `tools/preview_icon.py` 检查图标裁切
+4. 动画引擎无需改动 —— 呼吸 / 13 态变换 / 粒子 / 拖拽 / 变身全部是整体变换
