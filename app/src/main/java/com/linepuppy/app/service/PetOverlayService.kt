@@ -274,7 +274,11 @@ class PetOverlayService : Service() {
         val settings = settingsState.value
         val scaledDp = (PET_SIZE_DP * settings.petScale).roundToInt().coerceIn(70, 210)
         val sizePx = dp(scaledDp)
-        val view = LinePuppyView(this, character)
+        val view = LinePuppyView(
+            this,
+            character,
+            use3DArtwork = settings.use3DArtwork,
+        )
         val params = WindowManager.LayoutParams(
             sizePx,
             sizePx,
@@ -543,6 +547,10 @@ class PetOverlayService : Service() {
         if (!isAdded) return
         val view = petVisual ?: return
         val params = windowParams ?: return
+
+        // Apply the 3D / 2D switch even while collapsed, so expanding the tab
+        // later never shows a stale look.
+        view.setUse3DArtwork(settings.use3DArtwork)
 
         // While collapsed, keep the small side-tab size regardless of scale.
         if (isCollapsed) return

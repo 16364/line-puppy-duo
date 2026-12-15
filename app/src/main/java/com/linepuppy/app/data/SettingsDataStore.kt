@@ -49,6 +49,8 @@ data class AppSettings(
     val petScale: Float = 1.0f,
     val petAlpha: Float = 1.0f,
     val autonomousWalkEnabled: Boolean = true,
+    // 3D 小狗：与桌面版「使用 3D 小狗」同义，默认开启，可随时切回 2D 原画。
+    val use3DArtwork: Boolean = true,
     // v1.5.2: memory mode feeds recent chat history back into AI requests.
     val memoryEnabled: Boolean = true,
     // v1.5.2: proactive AI reminder, 0 = disabled.
@@ -75,6 +77,7 @@ data class AppSettings(
     override fun toString(): String =
         "AppSettings(selectedCharacter=$selectedCharacter, petScale=$petScale, " +
             "petAlpha=$petAlpha, autonomousWalkEnabled=$autonomousWalkEnabled, " +
+            "use3DArtwork=$use3DArtwork, " +
             "memoryEnabled=$memoryEnabled, reminderEnabled=$reminderEnabled, " +
             "reminderIntervalMinutes=$reminderIntervalMinutes, baseUrl=$baseUrl, " +
             "apiKey=$MASKED_SECRET, modelName=$modelName, " +
@@ -115,6 +118,7 @@ class SettingsDataStore(context: Context) {
             petScale = (prefs[KEY_SCALE] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE),
             petAlpha = (prefs[KEY_ALPHA] ?: 1.0f).coerceIn(MIN_ALPHA, MAX_ALPHA),
             autonomousWalkEnabled = prefs[KEY_AUTO_WALK] ?: true,
+            use3DArtwork = prefs[KEY_USE_3D_ARTWORK] ?: true,
             memoryEnabled = prefs[KEY_MEMORY] ?: true,
             reminderEnabled = prefs[KEY_REMINDER_ENABLED] ?: false,
             reminderIntervalMinutes = (prefs[KEY_REMINDER_INTERVAL] ?: 30)
@@ -153,6 +157,10 @@ class SettingsDataStore(context: Context) {
 
     suspend fun setAutonomousWalkEnabled(enabled: Boolean) {
         appContext.appSettingsDataStore.edit { it[KEY_AUTO_WALK] = enabled }
+    }
+
+    suspend fun setUse3DArtwork(enabled: Boolean) {
+        appContext.appSettingsDataStore.edit { it[KEY_USE_3D_ARTWORK] = enabled }
     }
 
     suspend fun setMemoryEnabled(enabled: Boolean) {
@@ -266,6 +274,7 @@ class SettingsDataStore(context: Context) {
         private val KEY_SCALE = floatPreferencesKey("size_scale")
         private val KEY_ALPHA = floatPreferencesKey("alpha")
         private val KEY_AUTO_WALK = booleanPreferencesKey("auto_walk")
+        private val KEY_USE_3D_ARTWORK = booleanPreferencesKey("use_3d_artwork")
         private val KEY_MEMORY = booleanPreferencesKey("memory_enabled")
         private val KEY_REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
         private val KEY_REMINDER_INTERVAL = intPreferencesKey("reminder_interval_minutes")

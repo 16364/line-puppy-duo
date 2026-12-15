@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
                     onScale = viewModel::setPetScale,
                     onAlpha = viewModel::setPetAlpha,
                     onAutonomousWalk = viewModel::setAutonomousWalk,
+                    onUse3DArtwork = viewModel::setUse3DArtwork,
                     chatHistory = chatHistory,
                     onMemoryEnabled = viewModel::setMemoryEnabled,
                     onReminderEnabled = viewModel::setReminderEnabled,
@@ -222,6 +223,7 @@ private fun MainPanel(
     onScale: (Float) -> Unit,
     onAlpha: (Float) -> Unit,
     onAutonomousWalk: (Boolean) -> Unit,
+    onUse3DArtwork: (Boolean) -> Unit,
     chatHistory: List<com.linepuppy.app.data.model.ChatMessage>,
     onMemoryEnabled: (Boolean) -> Unit,
     onReminderEnabled: (Boolean) -> Unit,
@@ -297,6 +299,7 @@ private fun MainPanel(
                         onScale = onScale,
                         onAlpha = onAlpha,
                         onAutonomousWalk = onAutonomousWalk,
+                        onUse3DArtwork = onUse3DArtwork,
                         chatHistory = chatHistory,
                         onMemoryEnabled = onMemoryEnabled,
                         onReminderEnabled = onReminderEnabled,
@@ -345,7 +348,7 @@ private fun MainPanel(
                         },
                     )
 
-                    2 -> AboutTab()
+                    2 -> AboutTab(use3DArtwork = settings.use3DArtwork)
                 }
             }
         }
@@ -478,6 +481,7 @@ private fun PetTab(
     onScale: (Float) -> Unit,
     onAlpha: (Float) -> Unit,
     onAutonomousWalk: (Boolean) -> Unit,
+    onUse3DArtwork: (Boolean) -> Unit,
     chatHistory: List<com.linepuppy.app.data.model.ChatMessage>,
     onMemoryEnabled: (Boolean) -> Unit,
     onReminderEnabled: (Boolean) -> Unit,
@@ -538,6 +542,7 @@ private fun PetTab(
                 CharacterStageCard(
                     character = character,
                     selected = character == settings.selectedCharacter,
+                    use3DArtwork = settings.use3DArtwork,
                     onSelect = { onSelectCharacter(character) },
                 )
             }
@@ -597,6 +602,24 @@ private fun PetTab(
                     Switch(
                         checked = settings.autonomousWalkEnabled,
                         onCheckedChange = onAutonomousWalk,
+                    )
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("使用 3D 小狗", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Unreal 渲染的 13 态 3D 动画，关闭后换回 2D 原画",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = settings.use3DArtwork,
+                        onCheckedChange = onUse3DArtwork,
                     )
                 }
             }
@@ -810,6 +833,7 @@ private fun PetTab(
 private fun CharacterStageCard(
     character: PuppyCharacter,
     selected: Boolean,
+    use3DArtwork: Boolean,
     onSelect: () -> Unit,
 ) {
     val background = when (character) {
@@ -841,8 +865,18 @@ private fun CharacterStageCard(
                     // portrait. Running the full animation engine here started
                     // a second and third infinite frame loop, so merely leaving
                     // the settings screen open burned CPU and battery.
-                    factory = { context -> LinePuppyView(context, character, animated = false) },
-                    update = { view -> view.setCharacter(character) },
+                    factory = { context ->
+                        LinePuppyView(
+                            context,
+                            character,
+                            animated = false,
+                            use3DArtwork = use3DArtwork,
+                        )
+                    },
+                    update = { view ->
+                        view.setCharacter(character)
+                        view.setUse3DArtwork(use3DArtwork)
+                    },
                     onRelease = { view -> view.release() },
                     modifier = Modifier.size(96.dp),
                 )
@@ -1394,7 +1428,7 @@ private fun characterTagline(character: PuppyCharacter): String =
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutTab() {
+private fun AboutTab(use3DArtwork: Boolean) {
     val context = LocalContext.current
     Column(
         modifier = Modifier
@@ -1444,7 +1478,7 @@ private fun AboutTab() {
         // one a character rather than a picture.
         SectionTitle(stringResource(R.string.about_characters))
         PuppyCharacter.entries.forEach { character ->
-            CharacterProfileCard(character)
+            CharacterProfileCard(character, use3DArtwork)
         }
 
         // What the pet can do.
@@ -1517,7 +1551,7 @@ private fun AboutTab() {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CharacterProfileCard(character: PuppyCharacter) {
+private fun CharacterProfileCard(character: PuppyCharacter, use3DArtwork: Boolean) {
     val background = when (character) {
         PuppyCharacter.MALTESE -> Color(0xFFEAF1FF)
         PuppyCharacter.GOLDEN_RETRIEVER -> Color(0xFFFFF0D8)
@@ -1539,9 +1573,17 @@ private fun CharacterProfileCard(character: PuppyCharacter) {
             ) {
                 AndroidView(
                     factory = { context ->
-                        LinePuppyView(context, character, animated = false)
+                        LinePuppyView(
+                            context,
+                            character,
+                            animated = false,
+                            use3DArtwork = use3DArtwork,
+                        )
                     },
-                    update = { view -> view.setCharacter(character) },
+                    update = { view ->
+                        view.setCharacter(character)
+                        view.setUse3DArtwork(use3DArtwork)
+                    },
                     onRelease = { view -> view.release() },
                     modifier = Modifier.size(84.dp),
                 )

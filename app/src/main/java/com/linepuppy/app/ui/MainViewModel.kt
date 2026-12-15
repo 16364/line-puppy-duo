@@ -121,6 +121,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsDataStore.setAutonomousWalkEnabled(enabled) }
     }
 
+    // The overlay service observes DataStore, so the 3D / 2D switch reaches
+    // the running pet without explicit IPC (same as memory / reminder).
+    fun setUse3DArtwork(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setUse3DArtwork(enabled) }
+    }
+
     // Settings flow in the service observes DataStore, so memory / reminder
     // changes take effect on the running pet without explicit IPC.
     fun setMemoryEnabled(enabled: Boolean) {

@@ -63,6 +63,11 @@ class LinePuppyView(
      * 设置页的两张角色预览卡用这个参数，省掉两个满帧跑的动画实例。
      */
     animated: Boolean = true,
+    /**
+     * 是否使用 Unreal 渲染的 3D 序列帧（与桌面版「使用 3D 小狗」一致），
+     * 默认开启。素材缺失或清单损坏时自动回退到 2D 原画。
+     */
+    use3DArtwork: Boolean = true,
 ) : View(context), PetVisualSurface {
 
     var onStateChanged: ((PuppyState) -> Unit)? = null
@@ -80,6 +85,8 @@ class LinePuppyView(
     val isAnimating: Boolean
         get() = animatingEnabled
 
+    private val appContext = context.applicationContext
+    private var use3DArtwork = use3DArtwork
     private var currentCharacter = initialCharacter
     private var state = PuppyState.IDLE
     private var stateStartedMs = 0L
@@ -103,6 +110,8 @@ class LinePuppyView(
     private var blinkNextMs = 0L
     private var lastFrameMs = 0L
     private var timeSec = 0f
+    /** 当前状态已经播放的时间（秒），供 3D 序列帧循环取帧；切换状态时归零。 */
+    private var stateElapsedSec = 0f
     /** 每个设计单位对应多少物理像素（onSizeChanged / onDraw 里更新）。 */
     private var unit = 0f
     // Artwork comes straight from the original reference PNGs (cut out to
@@ -181,6 +190,8 @@ class LinePuppyView(
     private var drawnBlink = false
     private var drawnFacingLeft = false
     private var drawnCollapsed = false
+    private var drawnUse3D = false
+    private var drawnSpriteFrame = -1
 
     // ---- Frame loop (Choreographer) ----
 
@@ -251,6 +262,9 @@ class LinePuppyView(
         blinkNextMs = SystemClock.uptimeMillis() + 3000L
         // 进程级预热：解码放到后台线程，避免首个 View 构造时卡主线程。
         PuppyArtworkCache.preloadAsync(context)
+        if (use3DArtwork) {
+            PuppySpriteSet.preloadAsync(appContext, currentCharacter, state)
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -291,6 +305,19 @@ class LinePuppyView(
         if (animatingEnabled == enabled) return
         animatingEnabled = enabled
         updateAnimationState()
+    }
+
+    /**
+     * 切换 3D 小狗 / 2D 原画（对应桌面版的「使用 3D 小狗」开关）。
+     * 立即重绘；开启时后台预热当前状态的序列帧。
+     */
+    fun setUse3DArtwork(enabled: Boolean) {
+        if (use3DArtwork == enabled) return
+        use3DArtwork = enabled
+        if (enabled) {
+            PuppySpriteSet.preloadAsync(appContext, currentCharacter, state)
+        }
+        invalidate()
     }
 
     fun playState(newState: PuppyState, durationMs: Long = defaultDuration(newState)) {
@@ -370,7 +397,11 @@ class LinePuppyView(
         state = PuppyState.IDLE
         stateStartedMs = SystemClock.uptimeMillis()
         stateDurationMs = 0L
+        stateElapsedSec = 0f
         clearParticles()
+        if (use3DArtwork) {
+            PuppySpriteSet.preloadAsync(appContext, currentCharacter, PuppyState.IDLE)
+        }
         invalidate()
     }
 
@@ -399,8 +430,12 @@ class LinePuppyView(
         state = newState
         stateStartedMs = SystemClock.uptimeMillis()
         stateDurationMs = durationMs
+        stateElapsedSec = 0f
         clearParticles()
         lastParticleMs = stateStartedMs
+        if (use3DArtwork) {
+            PuppySpriteSet.preloadAsync(appContext, currentCharacter, newState)
+        }
         onStateChanged?.invoke(newState)
     }
 
@@ -514,6 +549,7 @@ class LinePuppyView(
     private fun tick(now: Long, dtMs: Long): Boolean {
         val dtSec = dtMs / 1000f
         timeSec += dtSec
+        stateElapsedSec += dtSec
 
         // v1.5.2: amplify every motion so the cutout reads as livelier.
         val breathPeriod = if (state == PuppyState.SLEEP) 5.4f else 3.4f
@@ -612,15 +648,32 @@ class LinePuppyView(
         if (currentCharacter != drawnCharacter) return true
         if (poofActive != drawnPoofActive) return true
         if (poofActive && abs(poofScale - drawnPoofScale) > scaleEpsilon()) return true
+        if (particleCount > 0) return true
+        if (collapsedMode != drawnCollapsed) return true
+
+        val is3D = is3DModeActive()
+        if (is3D != drawnUse3D) return true
+        if (is3D) {
+            // 3D 序列帧自带呼吸和动作，呼吸 / 眨眼 / 朝向都不参与绘制；
+            // 只有帧号前进（或上面的状态、角色、poof 变化）才需要重绘。
+            return currentSpriteFrame() != drawnSpriteFrame
+        }
+
         if ((blinkStartMs >= 0L) != drawnBlink) return true
         if (abs(breathScale - drawnBreath) > scaleEpsilon()) return true
-        if (particleCount > 0) return true
         if (facingLeft != drawnFacingLeft) return true
-        if (collapsedMode != drawnCollapsed) return true
         if (state == PuppyState.DRAGGED) return true
         if (stateHasTimeVaryingTransform(state)) return true
         return false
     }
+
+    /** 3D 模式是否真正生效：用户开启且 3D 素材清单可用。 */
+    private fun is3DModeActive(): Boolean =
+        use3DArtwork && PuppySpriteSet.isAvailable(appContext)
+
+    /** 当前角色 / 状态 / 已播放时长对应的 3D 序列帧帧号。 */
+    private fun currentSpriteFrame(): Int =
+        PuppySpriteSet.frameIndexAt(appContext, currentCharacter, state, stateElapsedSec)
 
     /** 这些状态的整体变换本身随时间连续变化，每一帧都要重绘。 */
     private fun stateHasTimeVaryingTransform(state: PuppyState): Boolean = when (state) {
@@ -815,23 +868,49 @@ class LinePuppyView(
         drawShadow(canvas)
 
         canvas.save()
-        canvas.scale(breathScale, breathScale, 70f, GROUND_Y)
-        applyStateTransform(canvas)
-        if (poofActive && poofSwapped) {
-            canvas.scale(poofScale, poofScale, 70f, 108f)
+        if (is3DModeActive()) {
+            // 3D 序列帧自带呼吸与状态动作：只保留切换角色时的 poof 缩放，
+            // 2D 的呼吸缩放、状态整体变换和朝向翻转都让位，避免动效叠加。
+            if (poofActive && poofSwapped) {
+                canvas.scale(poofScale, poofScale, 70f, 108f)
+            }
+            val drewSprite = rigRenderer.drawSprite(
+                canvas = canvas,
+                character = currentCharacter,
+                state = state,
+                stateElapsedSec = stateElapsedSec,
+            )
+            if (!drewSprite) {
+                // 该状态没有可用序列帧：回退到 2D 原画，桌宠不会因此消失。
+                rigRenderer.draw(
+                    canvas = canvas,
+                    character = currentCharacter,
+                    state = state,
+                    timeSec = timeSec,
+                    earSpring = earSpring,
+                    tailAngle = tailAngle,
+                    blink = blinkStartMs >= 0L,
+                )
+            }
+        } else {
+            canvas.scale(breathScale, breathScale, 70f, GROUND_Y)
+            applyStateTransform(canvas)
+            if (poofActive && poofSwapped) {
+                canvas.scale(poofScale, poofScale, 70f, 108f)
+            }
+            if (facingLeft) {
+                canvas.scale(-1f, 1f, 70f, 70f)
+            }
+            rigRenderer.draw(
+                canvas = canvas,
+                character = currentCharacter,
+                state = state,
+                timeSec = timeSec,
+                earSpring = earSpring,
+                tailAngle = tailAngle,
+                blink = blinkStartMs >= 0L,
+            )
         }
-        if (facingLeft) {
-            canvas.scale(-1f, 1f, 70f, 70f)
-        }
-        rigRenderer.draw(
-            canvas = canvas,
-            character = currentCharacter,
-            state = state,
-            timeSec = timeSec,
-            earSpring = earSpring,
-            tailAngle = tailAngle,
-            blink = blinkStartMs >= 0L,
-        )
         canvas.restore()
 
         drawParticles(canvas)
@@ -850,6 +929,9 @@ class LinePuppyView(
         drawnBlink = blinkStartMs >= 0L
         drawnFacingLeft = facingLeft
         drawnCollapsed = collapsedMode
+        val is3D = is3DModeActive()
+        drawnUse3D = is3D
+        drawnSpriteFrame = if (is3D) currentSpriteFrame() else -1
     }
 
     private fun drawShadow(canvas: Canvas) {

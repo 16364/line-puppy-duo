@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import com.linepuppy.app.model.PuppyCharacter
 import com.linepuppy.app.model.PuppyState
@@ -66,9 +67,15 @@ class PuppyBitmapRenderer(
         isDither = false
     }
 
+    // 3D 序列帧的源矩形（当前帧在横条里的位置）与目标矩形（140 设计空间，
+    // 与桌面版 ArtworkLayout.PlaceSprite 完全一致），每帧复用不分配对象。
+    private val spriteSource = Rect()
+    private val spriteDst = RectF()
+
     init {
         // 初始角色立刻取好，避免第一帧才去解码（首次会慢一点）。
         artFor(initialCharacter)
+        PuppySpriteSet.placeSprite(spriteDst)
     }
 
     /** 把整张原图等比缩放到底边贴 GROUND_Y、在 140 设计空间内水平居中。 */
@@ -112,6 +119,33 @@ class PuppyBitmapRenderer(
         canvas.drawBitmap(art.bitmap, null, art.dst, artworkPaint)
 
         if (state == PuppyState.EAT) drawBowl(canvas)
+    }
+
+    /**
+     * 画一帧 3D 序列帧（Unreal 渲染的 13 态动画，与桌面版同一套素材）。
+     *
+     * @param stateElapsedSec 当前状态已经播放了多少秒（循环取帧）。
+     * @return true 表示已经画出 3D 帧；false 表示该状态没有可用序列帧，
+     *   调用方应回退到 2D 原画。
+     */
+    fun drawSprite(
+        canvas: Canvas,
+        character: PuppyCharacter,
+        state: PuppyState,
+        stateElapsedSec: Float,
+    ): Boolean {
+        val strip = PuppySpriteSet.strip(appContext, character, state) ?: return false
+        val frameSize = PuppySpriteMath.FRAME_SIZE
+        val availableFrames = strip.bitmap.width / frameSize
+        val index = if (availableFrames > 0) {
+            strip.frameIndexAt(stateElapsedSec).coerceAtMost(availableFrames - 1)
+        } else {
+            0
+        }
+        val left = index * frameSize
+        spriteSource.set(left, 0, left + frameSize, frameSize)
+        canvas.drawBitmap(strip.bitmap, spriteSource, spriteDst, artworkPaint)
+        return true
     }
 
     private fun drawBowl(canvas: Canvas) {
